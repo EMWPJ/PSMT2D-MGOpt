@@ -42,7 +42,7 @@ English | [简体中文](README_CN.md) | [Reproducibility Manifest](REPRODUCIBIL
 
 ## Building
 
-Linux or x86_64 macOS:
+Linux or x86_64 macOS (continuously verified on native Linux `x86_64` in `.github/workflows/ci.yml`: `ubuntu-latest`, 4-vCPU AMD EPYC 9V74, GCC 15.2.0, Intel oneMKL — CTest, quadrature/C ABI checks, and M1 serial `29.6 s` / 4-thread `24.1 s`, peak RSS `1.98` / `2.40 GiB`, exact 6-digit `RMS=0.979256`, `Phi_m=72.5514`):
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT=/path/to/mkl

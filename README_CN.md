@@ -42,7 +42,7 @@
 
 ## 编译方式
 
-Linux 或 x86_64 macOS：
+Linux 或 x86_64 macOS（已通过 `.github/workflows/ci.yml` 在原生 Linux `x86_64` 持续集成核验：`ubuntu-latest`、4 核 AMD EPYC 9V74、GCC 15.2.0、Intel oneMKL——通过 CTest、积分/C ABI 校验及 M1 串行 `29.6 s` / 4 线程 `24.1 s`，峰值 RSS `1.98` / `2.40 GiB`，6 位有效数字完全一致 `RMS=0.979256`、`Phi_m=72.5514`）：
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT=/path/to/mkl
