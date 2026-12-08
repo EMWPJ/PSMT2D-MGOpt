@@ -20,14 +20,23 @@ jobs:
       - name: Install GCC, CMake, Eigen3, and Intel MKL runtime
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            g++ cmake libeigen3-dev libmkl-rt libmkl-dev time python3-numpy
+          DEBIAN_FRONTEND=noninteractive sudo apt-get install -y --no-install-recommends \
+            g++ cmake libeigen3-dev time python3-venv
+          python3 -m venv "${RUNNER_TEMP}/mkl_env"
+          "${RUNNER_TEMP}/mkl_env/bin/pip" install --no-cache-dir mkl numpy
+          MKL_LIB_DIR="$(dirname "$(find "${RUNNER_TEMP}/mkl_env" -name 'libmkl_rt.so*' | head -n 1)")"
+          if [[ ! -e "${MKL_LIB_DIR}/libmkl_rt.so" ]]; then
+            ln -s "$(basename "$(find "${MKL_LIB_DIR}" -maxdepth 1 -name 'libmkl_rt.so.*' | head -n 1)")" "${MKL_LIB_DIR}/libmkl_rt.so"
+          fi
+          echo "MKL_LIB_DIR=${MKL_LIB_DIR}"
+          echo "MKL_ROOT=$(dirname "${MKL_LIB_DIR}")" >> "${GITHUB_ENV}"
+          echo "LD_LIBRARY_PATH=${MKL_LIB_DIR}:${LD_LIBRARY_PATH:-}" >> "${GITHUB_ENV}"
           g++ --version
           lscpu | head -n 20 || uname -a
 
       - name: Configure and build (Release)
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT=/usr
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT="${MKL_ROOT}"
           cmake --build build -j"$(nproc)"
 
       - name: Run CTest unit suite
@@ -37,7 +46,7 @@ jobs:
       - name: Verify M1 benchmark (serial)
         run: |
           /usr/bin/time -v ./examples/run_case.sh m1_commemi2d1
-          python3 scripts/check_run.py m1_commemi2d1
+          "${RUNNER_TEMP}/mkl_env/bin/python" scripts/check_run.py m1_commemi2d1
           mv examples/m1_commemi2d1/out examples/m1_commemi2d1/out_t1
 
       - name: Verify M1 benchmark (parallel, all runner cores)
@@ -45,9 +54,9 @@ jobs:
           NCPU="$(nproc)"
           echo "Running M1 with --threads ${NCPU}"
           /usr/bin/time -v ./examples/run_case.sh m1_commemi2d1 --threads "${NCPU}"
-          python3 scripts/check_run.py m1_commemi2d1
+          "${RUNNER_TEMP}/mkl_env/bin/python" scripts/check_run.py m1_commemi2d1
 
       - name: Verify quadrature and C ABI adjoint consistency
         run: |
-          python3 scripts/verify_quadrature_and_adjoint.py \
+          "${RUNNER_TEMP}/mkl_env/bin/python" scripts/verify_quadrature_and_adjoint.py \
             --mesh examples/coprod2/reference_models/ours_model.mesh
