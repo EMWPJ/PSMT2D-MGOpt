@@ -5,6 +5,7 @@
 #include "inv2d/hp3_certificate.hpp"
 #include "inv2d/field.hpp"
 #include "inv2d/hp3_interval.h"
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <stdexcept>
@@ -12,7 +13,9 @@
 namespace inv2d {
 namespace {
 using namespace hp3_interval;
-const Real pi(0x1.921fb54442d18p+1,0x1.921fb54442d19p+1);
+// Exact IEEE-754 bracketing interval for pi (ISO C++14 portable decimal literals
+// matching 0x1.921fb54442d18p+1 and 0x1.921fb54442d19p+1).
+const Real pi(3.1415926535897931, 3.1415926535897936);
 Real range(Hp3Bounds x) { return {x.lower,x.upper}; }
 Hp3Bounds bounds(Real x) { return {x.lo,x.hi}; }
 Complex range(Hp3ComplexBounds x) { return {range(x.real),range(x.imag)}; }

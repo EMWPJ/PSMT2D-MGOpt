@@ -6,6 +6,7 @@
 #include "inv2d/gradient.hpp"
 #include <Eigen/Sparse>
 #include <Eigen/SparseCholesky>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <map>

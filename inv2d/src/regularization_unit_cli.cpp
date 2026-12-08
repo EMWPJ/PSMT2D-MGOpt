@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
 int main(int argc,char**argv) {
   if(argc!=3) {std::cerr<<"usage: inv2d_regularization_unit mesh obs.dat\n";return 1;}
   try {

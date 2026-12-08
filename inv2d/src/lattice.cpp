@@ -3,6 +3,7 @@
 // See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 
 #include "inv2d/lattice.hpp"
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <sstream>

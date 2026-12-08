@@ -8,7 +8,11 @@
 #include "inv2d/regional_coarse_basis.hpp"
 #include <Eigen/Householder>
 #include <Eigen/QR>
+#include <algorithm>
+#include <cmath>
 #include <functional>
+#include <limits>
+#include <stdexcept>
 
 namespace inv2d {
 struct ProtectedRegionalUpdate {
