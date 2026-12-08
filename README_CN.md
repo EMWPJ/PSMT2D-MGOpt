@@ -19,14 +19,14 @@
   - `src/nested_mgopt_invert.cpp`：三阶段 FMG-Nested-MG/Opt 主驱动（阶段 1 粗网 FMG 热启动含 1-DOF 背景预对齐与 Rayleigh 商 $\lambda_0$ 标定、阶段 2 细网验真与 $\tau_c$ 校正 V-cycle、阶段 3 细网 GNCG 精修，另含默认关闭的可选可行域最小构造 KKT 抛光）。
   - `src/nested_mgopt_utils.cpp` 与 `include/inv2d/nested_mgopt_detail.hpp`：地下子网提取、精确 Powell-Sabin 延拓/伴随限制、无矩阵预条件 GNCG 内层求解器与结果输出。
   - `src/forward.cpp`、`src/forward_session.cpp`、`src/forward_gradients.cpp` 与 `include/inv2d/forward_internal.hpp`：正演库封装、保因子会话 `HP3DataSession` 管理及多参数化梯度接口。
-  - `src/invert.cpp`、`src/invert_io.cpp`、`src/invert_policy.cpp`、`src/invert_postfit.cpp` 与 `include/inv2d/invert_detail.hpp`：单网格反演驱动、辅助线性代数与输出读写、正则化冷却/平台检测策略及约束后处理精修模块。
+  - `src/invert.cpp`、`src/invert_io.cpp`、`src/invert_policy.cpp`、`src/invert_postfit.cpp` 与 `include/inv2d/invert_detail.hpp`：单网格反演驱动、辅助线性代数与输出读写、正则化冷却/收敛停滞检测策略及约束后处理平滑模块（`inv2d/src/` 中其余实验/扩展参数化源码仅供单网格研究扩展，默认 `nested_mgopt 1` 的 Powell-Sabin GNCG 流程不会调用）。
 - `examples/`：论文全部 6 个基准算例（`m1_commemi2d1`、`m2_threeblock`、`m3_dipping`、`m4_continuous`、`m5_topography`、`coprod2`）的输入网格、观测数据、控制文件及统一运行脚本 `run_case.sh`，另含 M4 纯细消融控制文件 `m4_continuous/run_fine_only.ctl`、M5 平地表对照控制文件 `m5_topography/run_flat.ctl` 与内置 COPROD2 参考模型（`coprod2/reference_models/`）。
 - `scripts/`：结果自动校验与剖面绘图脚本（`check_run.py`）、二维地形正演核验脚本（`verify_topo_accuracy.py`）、M5 地形构建脚本（`build_and_verify_m5_topo.py`）、$P_4$ 积分对齐与 PS 正则化核验脚本（`verify_quadrature_and_adjoint.py`）、非理想 R1-R4 扰动生成与运行脚本（`run_ood_perturbations.py`）、SimPEG 基准参考脚本（`run_simpeg_benchmarks.py`）、COPROD2 电导后处理脚本（`compute_coprod2_conductance.py`）及 Python 依赖清单（`requirements.txt`）。
 - `REPRODUCIBILITY_MANIFEST.md`：完整复现清单，含基准与电子补充材料表 S8 消融命令、内置参考模型校验和、第 5.1 节校验指标、电子补充材料表 S7 网格与扰动配方、SimPEG 基线环境及 COPROD2 单站 EDI 转换样例。
 
 ## 环境依赖与平台支持
 
-- **操作系统与 CPU 架构**：**`x86_64`** 架构上的 POSIX Linux、macOS 或 Windows WSL2（Apple Silicon macOS 需通过 Rosetta 2 转译以满足 Intel oneMKL 要求；不支持原生 `arm64` Linux 与原生 Windows MSVC，`inv2d/CMakeLists.txt` 将显式拒绝 MSVC）。
+- **操作系统与 CPU 架构**：**`x86_64`** 架构上的 POSIX Linux、macOS 或 Windows WSL2（Apple Silicon macOS 需通过 Rosetta 2 转译以满足 Intel oneMKL 要求；不支持原生 `arm64` Linux 与原生 Windows MSVC，`psmt2d_fwd/CMakeLists.txt` 与 `inv2d/CMakeLists.txt` 均显式拒绝 MSVC）。原生 Linux `x86_64` GCC + Intel MKL 构建与 M1 验收由 GitHub Actions（`.github/workflows/ci.yml`）持续验证。
 - **内存要求**：$\le 20$ 频点需 $\ge 4\,\mathrm{GiB}$ 内存（M1/M4/M5 峰值 RSS $2.1\text{--}2.9\,\mathrm{GiB}$）；$\ge 25$ 频点宽频剖面建议 $\ge 8\,\mathrm{GiB}$（COPROD2/M2 8 线程峰值 RSS $4.2\text{--}4.4\,\mathrm{GiB}$）。
 - **C++14 编译器**：GCC >= 7、Clang >= 10 或 AppleClang。
 - **CMake**：>= 3.20。
@@ -47,6 +47,7 @@ Linux 或 x86_64 macOS：
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT=/path/to/mkl
 cmake --build build -j4
+ctest --test-dir build --output-on-failure
 ```
 
 Apple Silicon macOS（通过 Rosetta 2 使用 x86_64 conda 环境中的 MKL）：
@@ -151,13 +152,13 @@ python3 scripts/check_run.py m1_commemi2d1 --plot examples/m1_commemi2d1/out/sec
    nested_mgopt 1
    adaptive 1
    model smooth
-   algorithm lbfgs
+   algorithm lbfgs      # 自适应解析器兼容必填键；nested_mgopt 1 实际运行无矩阵 GNCG
    lambda0 auto
    rms_target 1.0
    max_iter 20          # 可选：含噪实测数据可调大（如 100）
-   # huber_delta 1.5    # 可选：含野值数据启用 Huber IRLS
+   # huber_delta 1.5    # 可选：启用 Huber IRLS（iteration.txt/mgopt_state.json 记 RMS_eff；rms.txt 记 L2 RMS）
    # lambda_min 1e-5    # 可选：正则化冷却下限（高噪数据可适当提高）
-   # side_sigma 0.01    # 可选：外边界 1D 背景电导率，单位 S/m（默认 0.01）
+   # side_sigma 0.01    # 可选：外边界 1D 背景电导率，单位 S/m（默认 0.01；背景偏离 100 Ω·m 时建议同步调整）
    # reference prior.mesh  # 可选：与 fine.mesh 顶点匹配的显式先验参考网格
    ```
 
@@ -230,6 +231,6 @@ python3 scripts/check_run.py coprod2 --ablation full_freq
 
 ## C ABI、并发边界与许可协议
 
-- **C ABI**：`psmt2d_fwd` 导出 14 个 `mt2d_*` 符号（`psmt2d_fwd/include/psmt2d/psmt2d_c_api.h`），带顶层异常转状态码保护，作用于单进程保留会话（`inv2d` 在 Linux/macOS 上经 POSIX `dlopen` 加载；单进程内不支持多反演实例并发重入，多进程并发运行时需分别指定独立 `MT2D_OUT_DIR`）。
-- **许可协议**：GNU 宽通用公共许可证第 3 版（LGPL-3.0）涵盖 `PSMT2D-MGOpt` 源码本体（详见 `LICENSE` 与 `COPYING`）。稀疏直接求解后端动态链接免费分发的闭源 Intel oneAPI MKL PARDISO 运行库，适用 Intel 独立运行库许可。
+- **C ABI**：`psmt2d_fwd` 导出 14 个 `mt2d_*` 符号（`psmt2d_fwd/include/psmt2d/psmt2d_c_api.h`），具备顶层异常转状态码保护（含跨频点并行工作线程的 `std::exception_ptr` 捕获与主线程重抛），作用于单进程常驻求解器上下文（`inv2d` 在 Linux/macOS 上经 POSIX `dlopen` 加载；单进程内不支持多反演实例并发重入，多进程并发运行时需分别指定独立 `MT2D_OUT_DIR`）。
+- **许可协议**：版权归王培杰等（2026）所有，采用 GNU 宽通用公共许可证第 3 版或更高版本（`LGPL-3.0-or-later`，见 `LICENSE` 与 `COPYING`），并附带正式的 **GPL-3.0 第 7 条 Intel oneAPI MKL 链接例外**（`LICENSE_MKL_EXCEPTION` 与 `psmt2d_fwd/LICENSE_MKL_EXCEPTION`），明确允许将本软件与闭源免费分发的 Intel oneAPI MKL（`libmkl_rt`）运行库链接及再分发。
 - **联系方式**：王培杰（`wangpj@yangtzeu.edu.cn`），油气资源教育部重点实验室（长江大学），武汉 430100。

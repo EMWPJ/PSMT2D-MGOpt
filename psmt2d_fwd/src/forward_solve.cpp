@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 // Forward TE/TM system assembly, PARDISO factorization/back-substitution,
 // and surface station apparent resistivity / phase extraction.
 // Supports strict serial execution (freq_threads == 1) as well as lock-free

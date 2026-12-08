@@ -33,3 +33,11 @@ endif()
 
 add_subdirectory(psmt2d_fwd)
 add_subdirectory(inv2d)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_test(NAME inv2d_regularization_unit
+           COMMAND inv2d_regularization_unit
+                   "${CMAKE_SOURCE_DIR}/examples/m1_commemi2d1/coarse.mesh"
+                   "${CMAKE_SOURCE_DIR}/examples/m1_commemi2d1/obs.dat")
+endif()

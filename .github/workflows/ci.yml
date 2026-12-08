@@ -1,0 +1,50 @@
+name: Linux x86_64 GCC CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install GCC, CMake, Eigen3, and Intel MKL runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ cmake libeigen3-dev libmkl-rt libmkl-dev time python3-numpy
+          g++ --version
+          lscpu | head -n 20 || uname -a
+
+      - name: Configure and build (Release)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT=/usr
+          cmake --build build -j"$(nproc)"
+
+      - name: Run CTest unit suite
+        run: |
+          ctest --test-dir build --output-on-failure
+
+      - name: Verify M1 benchmark (serial)
+        run: |
+          /usr/bin/time -v ./examples/run_case.sh m1_commemi2d1
+          python3 scripts/check_run.py m1_commemi2d1
+          mv examples/m1_commemi2d1/out examples/m1_commemi2d1/out_t1
+
+      - name: Verify M1 benchmark (parallel, all runner cores)
+        run: |
+          NCPU="$(nproc)"
+          echo "Running M1 with --threads ${NCPU}"
+          /usr/bin/time -v ./examples/run_case.sh m1_commemi2d1 --threads "${NCPU}"
+          python3 scripts/check_run.py m1_commemi2d1
+
+      - name: Verify quadrature and C ABI adjoint consistency
+        run: |
+          python3 scripts/verify_quadrature_and_adjoint.py \
+            --mesh examples/coprod2/reference_models/ours_model.mesh

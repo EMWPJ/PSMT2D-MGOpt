@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 // C ABI entrypoints forwarding to the process-wide SolverSession instance,
 // with top-level exception-to-status guards and argument bounds checks.
 

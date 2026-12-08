@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 #pragma once
 
 #include "inv2d/control.hpp"
@@ -170,9 +174,9 @@ inline bool is_noise_floor_plateau(double prev_rms, double cur_rms, double lambd
   return false;
 }
 
-// Directional Rayleigh-quotient initial lambda_0 calibration (requires 1 coarse JVP):
+// Directional Rayleigh-quotient initial lambda_0 calibration (requires 1 coarse Jv solve):
 //   lambda_0 = (u^T H_d u) / lambda_max(H_m),  u = g_d / ||g_d||_2.
-// Invariant to initial RMS_0, dataset size, and mesh scale.
+// Scale-invariant under uniform L2 data-uncertainty scaling (e_i -> c e_i).
 inline double rayleigh_gn_lambda0(double vt_hd_v, double vt_hm_v, double fallback_lambda) {
   if (vt_hd_v > 0. && vt_hm_v > 1e-24 && std::isfinite(vt_hd_v) && std::isfinite(vt_hm_v)) {
     const double lam = vt_hd_v / vt_hm_v;

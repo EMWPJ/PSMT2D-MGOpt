@@ -19,14 +19,14 @@ English | [简体中文](README_CN.md) | [Reproducibility Manifest](REPRODUCIBIL
   - `src/nested_mgopt_invert.cpp`: Three-stage FMG-Nested-MG/Opt driver (Stage 1 coarse FMG warm start with 1-DOF background alignment and Rayleigh $\lambda_0$ calibration, Stage 2 fine-grid verification and $\tau_c$-corrected V-cycles, Stage 3 fine-grid GNCG finish, plus optional feasible minimum-structure KKT polishing disabled by default).
   - `src/nested_mgopt_utils.cpp` & `include/inv2d/nested_mgopt_detail.hpp`: Earth-only mesh extraction, exact Powell-Sabin prolongation/adjoint restriction, matrix-free preconditioned GNCG inner solver, and output writers.
   - `src/forward.cpp`, `src/forward_session.cpp`, `src/forward_gradients.cpp`, & `include/inv2d/forward_internal.hpp`: Forward-solver wrapper, retained-factor `HP3DataSession` lifecycle, and alternative parameterization gradients.
-  - `src/invert.cpp`, `src/invert_io.cpp`, `src/invert_policy.cpp`, `src/invert_postfit.cpp`, & `include/inv2d/invert_detail.hpp`: Single-grid inversion driver, I/O and deflation helpers, regularization cooling/plateau policies, and constrained post-fit refinement.
+  - `src/invert.cpp`, `src/invert_io.cpp`, `src/invert_policy.cpp`, `src/invert_postfit.cpp`, & `include/inv2d/invert_detail.hpp`: Single-grid inversion driver, I/O and deflation helpers, regularization cooling/stagnation policies, and constrained post-fit refinement. (Additional experimental/legacy parameterization sources in `inv2d/src/` are retained for single-grid research extensions and are unused on the default `nested_mgopt 1` Powell-Sabin GNCG path.)
 - `examples/`: Input meshes, observation files, and control files for all six benchmark cases in the manuscript (`m1_commemi2d1`, `m2_threeblock`, `m3_dipping`, `m4_continuous`, `m5_topography`, and `coprod2`), together with `run_case.sh`, `m4_continuous/run_fine_only.ctl`, `m5_topography/run_flat.ctl`, and bundled COPROD2 final models (`coprod2/reference_models/`) for conductance post-processing.
 - `scripts/`: Automated verification and section plotting (`check_run.py`), 2D topography forward checks (`verify_topo_accuracy.py`), M5 topography builder (`build_and_verify_m5_topo.py`), $P_4$ quadrature and PS regularization check (`verify_quadrature_and_adjoint.py`), non-ideal R1-R4 perturbation generator/runner (`run_ood_perturbations.py`), SimPEG reference benchmark runner (`run_simpeg_benchmarks.py`), COPROD2 conductance post-processing (`compute_coprod2_conductance.py`), and Python dependency specification (`requirements.txt`).
 - `REPRODUCIBILITY_MANIFEST.md`: Full index of benchmark commands, ESM Table S8 ablation verification, bundled reference model checksums, Section 5.1 verification metrics, ESM Table S7 mesh/perturbation recipes, SimPEG baseline environment, and worked COPROD2 EDI conversion check.
 
 ## Dependencies & Platform Support
 
-- **Operating System & CPU**: POSIX Linux, macOS, or Windows WSL2 on **`x86_64` CPUs** (or Apple Silicon macOS under Rosetta 2, required by Intel oneMKL; native `arm64` Linux and Windows MSVC are unsupported and MSVC is rejected by `inv2d/CMakeLists.txt`).
+- **Operating System & CPU**: POSIX Linux, macOS, or Windows WSL2 on **`x86_64` CPUs** (or Apple Silicon macOS under Rosetta 2, required by Intel oneMKL; native `arm64` Linux and Windows MSVC are unsupported and MSVC is rejected by both `psmt2d_fwd/CMakeLists.txt` and `inv2d/CMakeLists.txt`). Native Linux `x86_64` GCC + Intel MKL builds and M1 verification are continuously tested via GitHub Actions (`.github/workflows/ci.yml`).
 - **Memory**: $\ge 4\,\mathrm{GiB}$ RAM for $\le 20$ frequencies ($2.1\text{--}2.9\,\mathrm{GiB}$ peak RSS on M1/M4/M5); $\ge 8\,\mathrm{GiB}$ recommended for broadband $\ge 25$-frequency profiles ($4.2\text{--}4.4\,\mathrm{GiB}$ peak RSS at 8 threads on COPROD2/M2).
 - **C++14 compiler**: GCC >= 7, Clang >= 10, or AppleClang.
 - **CMake**: >= 3.20.
@@ -47,6 +47,7 @@ Linux or x86_64 macOS:
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT=/path/to/mkl
 cmake --build build -j4
+ctest --test-dir build --output-on-failure
 ```
 
 Apple Silicon macOS (using an x86_64 conda MKL installation under Rosetta 2):
@@ -151,13 +152,13 @@ To invert your own 2D MT profile, prepare three plain-ASCII files (see any direc
    nested_mgopt 1
    adaptive 1
    model smooth
-   algorithm lbfgs
+   algorithm lbfgs      # required compatibility key for adaptive parser; nested_mgopt 1 runs matrix-free GNCG
    lambda0 auto
    rms_target 1.0
    max_iter 20          # optional: increase (e.g., 100) for noisy field profiles
-   # huber_delta 1.5    # optional: enable Huber IRLS for outlier-contaminated data
+   # huber_delta 1.5    # optional: enable Huber IRLS (iteration.txt/mgopt_state.json log RMS_eff; rms.txt logs L2 RMS)
    # lambda_min 1e-5    # optional: regularization cooling floor (raise for smoother noisy models)
-   # side_sigma 0.01    # optional: exterior 1D side-boundary host conductivity in S/m (default 0.01)
+   # side_sigma 0.01    # optional: exterior 1D side-boundary host conductivity in S/m (default 0.01; adjust for non-100 Ohm-m hosts)
    # reference prior.mesh  # optional: explicit reference mesh matching fine.mesh vertices
    ```
 
@@ -230,6 +231,6 @@ See [REPRODUCIBILITY_MANIFEST.md](REPRODUCIBILITY_MANIFEST.md) for full checksum
 
 ## C ABI, Concurrency & License
 
-- **C ABI**: `psmt2d_fwd` exports 14 `mt2d_*` symbols (`psmt2d_fwd/include/psmt2d/psmt2d_c_api.h`) with top-level exception-to-status guards over a single retained process-wide session (loaded by `inv2d` via POSIX `dlopen` on Linux/macOS; non-reentrant across concurrent inversions in one process, and separate processes should use distinct `MT2D_OUT_DIR` directories).
-- **License**: GNU Lesser General Public License v3.0 (LGPL-3.0) covers `PSMT2D-MGOpt` source code (see `LICENSE` and `COPYING`). The sparse direct backend dynamically links against the free-of-charge, closed-source Intel oneAPI MKL PARDISO runtime under Intel's separate runtime license.
+- **C ABI**: `psmt2d_fwd` exports 14 `mt2d_*` symbols (`psmt2d_fwd/include/psmt2d/psmt2d_c_api.h`) with exception-safe top-level status guards (including cross-thread `std::exception_ptr` capture in frequency-parallel workers) over a single persistent process-wide solver context (loaded by `inv2d` via POSIX `dlopen` on Linux/macOS; non-reentrant across concurrent inversions in one process, and separate processes should use distinct `MT2D_OUT_DIR` directories).
+- **License**: Copyright (c) 2026 Peijie Wang et al. GNU Lesser General Public License v3.0 or later (`LGPL-3.0-or-later`, see `LICENSE` and `COPYING`) with an explicit **GPL-3.0 Section 7 Intel oneAPI MKL Linking Exception** (`LICENSE_MKL_EXCEPTION` and `psmt2d_fwd/LICENSE_MKL_EXCEPTION`) permitting linking and redistribution with the closed-source Intel oneAPI MKL (`libmkl_rt`) runtime under Intel's separate runtime license.
 - **Contact**: Peijie Wang (`wangpj@yangtzeu.edu.cn`), Key Laboratory of Exploration Technologies for Oil and Gas Resources (Yangtze University), Ministry of Education, Wuhan 430100, China.

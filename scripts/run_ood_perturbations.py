@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Peijie Wang et al.
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 """Generate and optionally run the 9 non-ideal robustness tests (R1a-R1d, R2a-R2b, R3a-R3b, R4)
 documented in Section 5.3 and ESM Tables S6-S7 of the PSMT2D-MGOpt manuscript.
 

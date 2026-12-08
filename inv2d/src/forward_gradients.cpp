@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 // Alternative parameterization data-gradient drivers:
 //   - block_data_gradient     (geometric axis-aligned blocks / lattice)
 //   - piecewise_data_gradient (per-element constant or nodal level-set)

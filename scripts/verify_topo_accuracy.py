@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Peijie Wang et al.
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 """Verify 2D topography forward-solver accuracy across four tests:
 1. Mesh-refinement convergence on M5 homogeneous 100 ohm-m ridge-valley (subdiv 1,2,4,8).
 2. Independent SciPy P2 FEM cross-check on M5 homogeneous 100 ohm-m topography (0.01 Hz, 10 Hz).
 3. Non-zero lateral elevation escarpment (z_L = -400 m -> z_R = +400 m) checking auto side_dL/side_dR.
 4. Wannamaker et al. (1986) 450-m trapezoidal hill (100 ohm-m, f = 2 Hz) cross-check.
 """
+import argparse
 import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
@@ -28,8 +33,7 @@ def _find_fwd_lib() -> str:
 
 
 FWD_LIB = _find_fwd_lib()
-WORK = pathlib.Path("/tmp/topo_accuracy_audit")
-WORK.mkdir(parents=True, exist_ok=True)
+WORK = None
 
 ENV = os.environ.copy()
 ENV["INV2D_MT2D_LIB"] = FWD_LIB
@@ -139,11 +143,11 @@ def build_topo_mesh(path, stations, z_fn, roi_half, roi_depth, roi_area, outer_a
 
 def independent_scipy_p2_tm(V, T, attr, stat_idx, freq, sigma=0.01):
     """Independent pure-SciPy P2 FEM solver for 2D TM mode on arbitrary topography (earth-only).
-    Solves -div((1/sigma) grad H_x) + i*omega*mu0 H_x = 0 with H_x = 1 on air-earth interface
-    and 1D halfspace on lateral/bottom boundaries. Computes E_t = (1/sigma) dH_x/dn.
+    Solves -div((1/sigma) grad H_x) - i*omega*mu0 H_x = 0 (exp(-i*omega*t)) with H_x = 1 on
+    air-earth interface and 1D halfspace on lateral/bottom boundaries. Computes E_t = (1/sigma) dH_x/dn.
     """
     omega = 2.0 * np.pi * freq
-    k_val = np.sqrt(1j * omega * MU0 * sigma)
+    k_val = np.sqrt(-1j * omega * MU0 * sigma)
     earth_T = T[attr > 0]
     nt = len(earth_T)
 
@@ -311,6 +315,12 @@ def independent_scipy_p2_tm(V, T, attr, stat_idx, freq, sigma=0.01):
 
 
 def main():
+    global WORK
+    ap = argparse.ArgumentParser(description="Verify 2D topography forward-solver accuracy.")
+    ap.add_argument("--work-dir", default=None, help="Scratch directory (default: temporary directory)")
+    args = ap.parse_args()
+    WORK = pathlib.Path(args.work_dir) if args.work_dir else pathlib.Path(tempfile.mkdtemp(prefix="psmt2d_topo_"))
+    WORK.mkdir(parents=True, exist_ok=True)
     # Test 1: M5 homogeneous 100 ohm-m mesh-refinement convergence
     print("[Test 1] M5 homogeneous 100 ohm-m mesh convergence (subdiv=1,2,4,8)", flush=True)
     m5_stats = np.linspace(-12000.0, 12000.0, 31)

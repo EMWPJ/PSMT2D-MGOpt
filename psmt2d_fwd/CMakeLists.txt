@@ -54,8 +54,7 @@ target_include_directories(psmt2d_fwd
 target_link_libraries(psmt2d_fwd PRIVATE "${MKL_RT_LIB}" Threads::Threads)
 
 if(MSVC)
-  target_compile_options(psmt2d_fwd PRIVATE /O2 /EHsc /utf-8)
-  target_compile_definitions(psmt2d_fwd PRIVATE _USE_MATH_DEFINES NOMINMAX NDEBUG EIGEN_NO_DEBUG)
+  message(FATAL_ERROR "psmt2d_fwd requires a POSIX environment (Linux, macOS, or WSL2); native Windows MSVC is not supported.")
 else()
   target_compile_options(psmt2d_fwd PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3> -Wall -Wextra)
   target_compile_definitions(psmt2d_fwd PRIVATE $<$<NOT:$<CONFIG:Debug>>:NDEBUG> $<$<NOT:$<CONFIG:Debug>>:EIGEN_NO_DEBUG>)

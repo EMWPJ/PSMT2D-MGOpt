@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 // Mesh loading, mixed-order P2/P4 DOF numbering, CSR sparsity construction,
 // and element material matrix integration.
 

@@ -1,5 +1,12 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 #include "inv2d/current_coarse_step.hpp"
 #include "inv2d/adaptive_coarse_update.hpp"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
 #include <utility>
 
 namespace inv2d {

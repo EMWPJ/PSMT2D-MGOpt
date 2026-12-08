@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Peijie Wang et al.
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 """Verify three core numerical properties referenced in Section 5.1 & ESM Table S1:
   1. 4-subtriangle 100-point composite quadrature vs. 6-micro-triangle-aligned 216-point
      Duffy--Gauss--Legendre quadrature for P4 TE/TM element matrices across the top-K
@@ -351,8 +354,8 @@ def verify_c_abi_adjoint(build_dir: pathlib.Path, work_dir: pathlib.Path | None)
         rng = np.random.default_rng(20261207)
         dq = np.ascontiguousarray(rng.standard_normal(nq.value), dtype=np.float64)
         dv = np.ascontiguousarray(rng.standard_normal(nv.value), dtype=np.float64)
-        w = np.ascontiguousarray(rng.standard_normal(8 * ns.value), dtype=np.float64)
-        jv_out = np.zeros(8 * ns.value, dtype=np.float64)
+        w = np.ascontiguousarray(rng.standard_normal(6 * ns.value), dtype=np.float64)
+        jv_out = np.zeros(6 * ns.value, dtype=np.float64)
         jt_q = np.zeros(nq.value, dtype=np.float64)
         jt_v = np.zeros(nv.value, dtype=np.float64)
 

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 #ifndef PSMT2D_SOLVER_SESSION_HPP
 #define PSMT2D_SOLVER_SESSION_HPP
 
@@ -8,6 +12,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <exception>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -162,19 +168,29 @@ class SolverSession {
       return;
     }
     std::atomic<int> next_idx(0);
+    std::atomic<bool> has_error(false);
+    std::mutex err_mtx;
+    std::exception_ptr first_err = nullptr;
     std::vector<std::thread> workers;
     workers.reserve(static_cast<size_t>(nworkers));
     for (int w = 0; w < nworkers; ++w) {
       workers.emplace_back([&]() {
         MKL_Set_Num_Threads_Local(1);
-        while (true) {
-          const int idx = next_idx.fetch_add(1, std::memory_order_relaxed);
-          if (idx >= count) break;
-          fn(idx);
+        try {
+          while (!has_error.load(std::memory_order_relaxed)) {
+            const int idx = next_idx.fetch_add(1, std::memory_order_relaxed);
+            if (idx >= count) break;
+            fn(idx);
+          }
+        } catch (...) {
+          has_error.store(true, std::memory_order_relaxed);
+          std::lock_guard<std::mutex> lk(err_mtx);
+          if (!first_err) first_err = std::current_exception();
         }
       });
     }
     for (auto& th : workers) th.join();
+    if (first_err) std::rethrow_exception(first_err);
   }
 
   void release_pardiso();

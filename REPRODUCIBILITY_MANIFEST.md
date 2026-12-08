@@ -12,7 +12,7 @@ This archive bundles, runs, and checks all six default C++ benchmark cases (`m1_
   - `scripts/check_run.py --plot`: `numpy`, `matplotlib`.
   - `scripts/run_ood_perturbations.py`, `scripts/verify_quadrature_and_adjoint.py`: `numpy` only.
   - `scripts/compute_coprod2_conductance.py`: `numpy>=2.0`, `scipy>=1.10`, `matplotlib>=3.7`, `discretize>=0.12` (verified on Python 3.13.12, NumPy 2.4.6, SciPy 1.17.1, Matplotlib 3.10.8, `discretize` 0.12.0).
-- **External baseline (`SimPEG`, documented environment, script & archived models)**: Native `arm64` Python 3.13.12, `SimPEG 0.25.2`, `discretize 0.12.0`, `pymatsolver 0.4.0` configured with `RobustMumps` (runtime fallback to `SolverLU` if MUMPS raises `RuntimeError`), single-threaded BLAS/MUMPS; reference driver provided in `scripts/run_simpeg_benchmarks.py`.
+- **External baseline (`SimPEG`, documented environment, script & archived models)**: Native `arm64` Python 3.13.12, `SimPEG 0.25.2`, `discretize 0.12.0`, `pymatsolver 0.4.0` configured with `RobustMumps` (runtime fallback to `SolverLU` if MUMPS raises `RuntimeError`; verified `0 SolverLU fallbacks` across all M1--M4, R2, R3b, and COPROD2 benchmarks), single-threaded BLAS/MUMPS; reference driver provided in `scripts/run_simpeg_benchmarks.py`.
 
 ```bash
 # Configure and build PSMT2D-MGOpt (Release; add -DCMAKE_OSX_ARCHITECTURES=x86_64 on Apple Silicon)
@@ -73,5 +73,5 @@ python3 scripts/check_run.py m1_commemi2d1
       --simpeg-mesh examples/coprod2/reference_models/simpeg_mesh.npz \
       --simpeg-model examples/coprod2/reference_models/simpeg_model.npy
     ```
-  - **Contact & ABI/License note**: Peijie Wang (`wangpj@yangtzeu.edu.cn`); `psmt2d_fwd` exposes 14 `mt2d_*` C ABI symbols over a single retained session (LGPL-3.0 source license; Intel MKL PARDISO linked under Intel's separate free runtime license).
+  - **Contact & ABI/License note**: Peijie Wang (`wangpj@yangtzeu.edu.cn`); `psmt2d_fwd` exposes 14 `mt2d_*` C ABI symbols over a single persistent solver context (`LGPL-3.0-or-later` with GPL-3.0 Section 7 Intel oneAPI MKL Linking Exception, see `LICENSE`, `COPYING`, and `LICENSE_MKL_EXCEPTION`).
   - Reproduces all Williston Basin/TOBE ($0.5\text{--}3.0\,\mathrm{km}$, $\Delta y=1\,\mathrm{km}$, $\Delta z=50\,\mathrm{m}$) and NACP ($[8,30]$, $[5,35]$, $[8,40]\,\mathrm{km}$, $\Delta y=1\,\mathrm{km}$, $\Delta z=250\,\mathrm{m}$, 111 columns spanning $y\in[130,240]\,\mathrm{km}$ inclusive) conductances reported in Section 5.4 and ESM Table S10: `PSMT2D-MGOpt` masked TOBE median `369.47 S` (`369 S`), mean `479.20 S`; `SimPEG` linear interpolation `2,943.26 -> 524.95 S` (masked median `357.07 S`), cell lookup `6,548.74 -> 571.07 S` (masked median `365.51 S`); NACP `[8,30] km` peaks `21,706.5 S` at `185 km` (mean `2,152.2 S`, trapezoidal lateral integral `238.83 MS·m`) vs. `20,206.7 S` at `184 km` (mean `2,632.3 S`, `292.16 MS·m`).

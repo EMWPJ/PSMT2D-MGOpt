@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Peijie Wang et al.
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 """Deterministic post-processing script for COPROD2 Williston Basin/TOBE and NACP conductance.
 
 Locks exact sampling grids, interpolation/lookup operators, and library versions reported in

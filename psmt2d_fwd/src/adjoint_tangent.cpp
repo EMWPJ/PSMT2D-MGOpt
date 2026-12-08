@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 // Discrete adjoint (J^T v) and frequency-selected tangent (J v) operators
 // with per-session quadrature-point caching of forward fields.
 

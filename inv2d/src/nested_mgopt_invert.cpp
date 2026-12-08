@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Peijie Wang et al.
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
+
 #include "inv2d/nested_mgopt.hpp"
 #include "inv2d/nested_mgopt_detail.hpp"
 
@@ -464,7 +468,7 @@ struct MgoptDriver {
 
     Vector hmf, gf(ne_f);
     ModelHessian H_f_cur;
-    eval_model_term(ps_f, H_f, m_f, fine_e.prior, phi_m_f, hmf, H_f_cur, true);
+    eval_model_term(ps_f, H_f, m_f, fine_e.prior, phi_m_f, hmf, H_f_cur, nonquad_model);
     const ModelHessian& H_f_use = nonquad_model ? H_f_cur : H_f;
     for (size_t i = 0; i < ne_f; ++i) gf[i] = g_d_f[i] + lambda * hmf[i];
 
