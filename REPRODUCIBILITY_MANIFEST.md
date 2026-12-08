@@ -1,0 +1,77 @@
+# PSMT2D-MGOpt Reproducibility Manifest
+
+Bilingual guides: [README.md](README.md) (English) | [README_CN.md](README_CN.md) (简体中文)
+
+This archive bundles, runs, and checks all six default C++ benchmark cases (`m1_commemi2d1`, `m2_threeblock`, `m3_dipping`, `m4_continuous`, `m5_topography`, `coprod2`), frequency-level parallel scaling across M1/M2/M5/COPROD2, the three same-code ablation toggles (`PSMT2D_SKIP_COARSE=1`, `PSMT2D_SKIP_VCYCLE=1`, `PSMT2D_FULL_FREQ=1`, including `examples/m4_continuous/run_fine_only.ctl`), non-ideal R1-R4 perturbation scripts (`scripts/run_ood_perturbations.py`), reference SimPEG benchmark configurations (`scripts/run_simpeg_benchmarks.py`), $P_4$ quadrature and Powell-Sabin regularization checks (`scripts/verify_quadrature_and_adjoint.py`), and COPROD2 conductance post-processing against bundled final models (`examples/coprod2/reference_models/`). Sections 3-4 document the Section 5.1 / ESM Table S1 verification metrics, ESM Table S7 mesh and perturbation recipes, SimPEG baseline environment, and single-station COPROD2 EDI conversion check.
+
+## 1. Environment & Build
+
+- **Primary engine (`PSMT2D-MGOpt`)**: C++14 on POSIX Linux/macOS/WSL2 (`x86_64` CPU, or Apple Silicon under Rosetta 2 as required by Intel oneMKL; native `arm64` Linux and Windows MSVC unsupported) with CMake >= 3.20, **Eigen 5.0.1** (header-only, MPL2), and **Intel oneAPI MKL 2023.2.2** PARDISO (`mtype=6`, complex-symmetric upper-triangular CSR). On Apple Silicon macOS hosts, the Intel MKL PARDISO binary is compiled for `x86_64` (`-DCMAKE_OSX_ARCHITECTURES=x86_64`) and executed under Rosetta 2 with single-threaded internal MKL calls (`MKL_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_THREADING_LAYER=SEQUENTIAL`). Peak RSS is `2.1-2.9 GiB` for 13-20 frequencies (M1/M4/M5) and `4.2-4.4 GiB` for 29-33 frequencies at 8 threads (COPROD2/M2).
+- **Python verification & post-processing (`scripts/requirements.txt`)**:
+  - `scripts/check_run.py` (without `--plot`): Python 3 standard library only.
+  - `scripts/check_run.py --plot`: `numpy`, `matplotlib`.
+  - `scripts/run_ood_perturbations.py`, `scripts/verify_quadrature_and_adjoint.py`: `numpy` only.
+  - `scripts/compute_coprod2_conductance.py`: `numpy>=2.0`, `scipy>=1.10`, `matplotlib>=3.7`, `discretize>=0.12` (verified on Python 3.13.12, NumPy 2.4.6, SciPy 1.17.1, Matplotlib 3.10.8, `discretize` 0.12.0).
+- **External baseline (`SimPEG`, documented environment, script & archived models)**: Native `arm64` Python 3.13.12, `SimPEG 0.25.2`, `discretize 0.12.0`, `pymatsolver 0.4.0` configured with `RobustMumps` (runtime fallback to `SolverLU` if MUMPS raises `RuntimeError`), single-threaded BLAS/MUMPS; reference driver provided in `scripts/run_simpeg_benchmarks.py`.
+
+```bash
+# Configure and build PSMT2D-MGOpt (Release; add -DCMAKE_OSX_ARCHITECTURES=x86_64 on Apple Silicon)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT=/path/to/mkl
+cmake --build build -j4
+```
+
+## 2. Benchmark & Ablation Reproduction Index
+
+Each run writes outputs to `examples/<case>/out/` (including final-batch per-frequency PARDISO snapshots `work_fine/out/f*/2dmt_solver_execution.json` recording `pardiso_executed: true`, `mtype: 6`, `error: 0`). Verify and archive serial `out/` before running `--threads 8`:
+
+```bash
+./examples/run_case.sh m1_commemi2d1
+python3 scripts/check_run.py m1_commemi2d1
+mv examples/m1_commemi2d1/out examples/m1_commemi2d1/out_t1
+./examples/run_case.sh m1_commemi2d1 --threads 8
+python3 scripts/check_run.py m1_commemi2d1
+```
+
+| Manuscript Table / Item | Scope in Archive | Command & Verification | Primary Outputs & Expected Metrics |
+|---|---|---|---|
+| ESM Tables S4-S5 (Strong scaling & profiling) | Directly executable & verifiable | `PSMT2D_PROFILE=1 ./examples/run_case.sh m1_commemi2d1 [--threads P]` (and M5/COPROD2/M2 `--threads 8`) + `python3 scripts/check_run.py <case>` | M1 `35.2 -> 12.6 s` ($P=1\to 13$, $2.79\times$ wall / $6.88\times$ freq, `2.28 -> 2.85 GiB`, serial `8.8 s` / `24.9%`); M5 `108.1 -> 41.8 s` ($2.59\times$, `2.64 GiB`); COPROD2 `508.7 -> 207.1 s` ($2.46\times$, `4.20 GiB`); M2 `94.1 -> 37.7 s` ($2.50\times$, `4.35 GiB`); identical final RMS & $\Phi_m$ across all $P$ |
+| Table 2 (M1-M4 synthetic) | C++ cases directly executable & verifiable; SimPEG reference script in `scripts/run_simpeg_benchmarks.py` (`--verify-meshes` checks all 5 exact Table S7 grids) | `./examples/run_case.sh <case>` + `python3 scripts/check_run.py <case>` | Unified full-target ROI metrics: `m1_commemi2d1` (7,053 earth verts: `0.9793`, `72.55`, ROI grad `67.4`), `m2_threeblock` (8,113 earth verts: `0.8887`, `105.89`, ROI grad `93.1`), `m3_dipping` (4,957 earth verts: `1.0131`, `81.02`, ROI grad `68.2`), `m4_continuous` (4,957 earth verts: `1.0430`, `21.99`, ROI grad `12.4`; 4-term split $\Phi_{s,\mathrm{ROI}}=12.63$, $\Phi_{0,\mathrm{pad}}=5.83$) |
+| Sec. 5.2 / Fig. 8 & ESM Fig. S6 (M5 2D topography) | Directly executable & verifiable (plus flat-surface control `run_flat.ctl`) | `./examples/run_case.sh m5_topography` + `python3 scripts/check_run.py m5_topography` | `m5_topography` (4,874 earth verts: `0.9961`, `21.13`, `17f/17c`, `108.3 s`, ROI RMSE `0.187`, `-41.6%` elevation-ref / `-19.0%` depth-shifted vs flat); flat control (`1.0591`, `36.09`, `144.3 s`, ROI RMSE `0.320` / `0.231`) |
+| ESM Tables S6-S7 (Non-ideal R1-R4) | Directly executable via `scripts/run_ood_perturbations.py` (uses `np.random.default_rng(20261203)`) | `python3 scripts/run_ood_perturbations.py --out-root /tmp/psmt2d_ood [--prepare-only] [--cases ...]` | R1a-R1d ($\Delta c_{\mathrm{total}} = -1.200, +0.785, -1.269, +0.733$); R2a (`2` V-cyc, `3.213`/`1.656`), R2b (`0` V-cyc, Huber 1.5, `3.400`/`1.449`, ROI RMSE `0.554`); R3a (`3` V-cyc, `0.975`); R3b (`2` V-cyc, `2.005`, ROI RMSE `0.553`); R4 (TM-only, `27.5 s`, `0.980`) |
+| Table 3 (COPROD2 field) | C++ case directly executable & verifiable; SimPEG reference script & archived models bundled | `./examples/run_case.sh coprod2` + `python3 scripts/check_run.py coprod2` | `mgopt_state.json` (7,434 earth verts: `1.8884`, `559.20`, ROI grad `347.9`), `iteration.txt`, `stderr` timing log (fine step 14: `2.0085` at `362.3 s`; step 15: `1.9946`, $\Phi_m=491.1$ at `375.60 s`; final `1.8884` at `508.71 s`) |
+| ESM Table S8 (Same-code ablations) | Directly executable & verifiable (`--ablation` mode) | M4 fine-only: `PSMT2D_SKIP_COARSE=1 ./examples/run_case.sh m4_continuous --ctl run_fine_only.ctl` + `python3 scripts/check_run.py m4_continuous --ablation fine_only`; M4 full-freq: `PSMT2D_FULL_FREQ=1 ./examples/run_case.sh m4_continuous` + `check_run.py m4_continuous --ablation full_freq`; COPROD2: `fine_only`, `skip_vcycle`, `full_freq` | `mgopt_state.json` verified against ESM Table S8 tolerances: M4 (`1.0401`/`22.4`, `1.0540`/`21.2`), COPROD2 (`1.8036`/`686.8`, `2.2264`/`420.1` [20 accepted fine steps before $\lambda=10^{-5}$ plateau], `1.9187`/`596.9`) |
+
+## 3. Forward, Adjoint & Regularization Checks (Sections 2, 3 & 5.1)
+
+| Check | Metric / Tolerance | Reported Value |
+|---|---|---|
+| Homogeneous half-space analytical check (M1 mesh) | Relative apparent resistivity / phase error | TE `3.36e-4%` / `2.14e-4°`; TM `1.01e-4%` / `2.29e-4°` |
+| M4 smooth-field refined reference mesh (31 stations $\times$ 20 freqs = 620 pairs, 2,480 scalars; domain $y\in[-212,212]\,\mathrm{km}, z\in[-20,220]\,\mathrm{km}$, $\approx 3.0\delta$ at $0.005\,\mathrm{Hz}$) | Same-discretization fine vs. 8,002-vert $P_2/P_4$/100-pt max discrepancy; and combined $P_2$/25-pt vs. $P_2/P_4$/100-pt discrepancy (median / max) | Same-discretization max: `0.412%`, `0.107°`, `0.980%`, `0.098°`; combined cross-discretization: TE `0.054%/1.263%`, `0.033°/1.849°`; TM `0.147%/1.819%`, `0.027°/1.655°` (2 TE and 2 TM phase scalars exceed $1.5^\circ$, both maxima at $f=10\,\mathrm{Hz},\,y=-4\,\mathrm{km}$) |
+| 4-subtri 100-pt vs. 6-micro-tri 216-pt quadrature (`scripts/verify_quadrature_and_adjoint.py`) | Top-300 highest-contrast earth $P_4$ element matrices (M1 / M4 TE & TM relative Frobenius error) | M1 TE med `4.29e-5` (max `1.06e-4`), TM med `9.34e-6` (max `3.31e-5`); M4 TE med `9.79e-6` (max `5.50e-5`), TM med `1.39e-6` (max `2.42e-5`) |
+| End-to-end discrete Jacobian adjointness $\langle \bm{J}\bm{u}, \bm{v}\rangle$ vs $\langle \bm{u}, \bm{J}^T\bm{v}\rangle$ | Relative inner-product error | `7.04e-14` |
+| Fixed-exterior-boundary (`side_sigma=0.01 S/m`) central FD gradient check ($L_2$ / Huber $\delta_H=1.5$ / TM station / COPROD2 1-DOF BG) | Relative error vs central FD | `8.76e-09` / `4.10e-08` / `1.69e-07` / `1.06e-09` |
+| Non-affine PS spline regularization on M1 earth mesh vs independent $8\times 8$ per-microtriangle GL quadrature | Relative error ($\Phi_s$ / $\Phi_0$ / total $\Phi_m$) | `6.74e-14` / `1.58e-12` / `1.34e-13` |
+| Startup intergrid $\bm{P}/\bm{P}^T$ adjoint self-test (`check_run.py`) | Sec. 3.3 $\epsilon_{\mathrm{adj}} < 10^{-11}$ | `2.53e-16` (M1), $10^{-16}\text{--}10^{-15}$ across all cases |
+| 2D topography forward verification (`scripts/verify_topo_accuracy.py`) | Wannamaker et al. (1986) 450-m hill ($f=2\,\mathrm{Hz}$) vs. independent SciPy $P_2$ FEM; escarpment ($z_L=-400\,\mathrm{m}\to z_R=+400\,\mathrm{m}$); M5 4-level mesh convergence | Wannamaker hill median diff `0.011%` (crest `30.48` vs `30.41`, foot `229.29` vs `229.14`; max `40.7%` strictly at unflattened $30^\circ$ geometric slope-break corner where $\nabla H_x$ is singular); escarpment $10\,\mathrm{Hz}$ error $\le 0.01\%$; M5 `L3_fine4` vs `L4_ref8` median `0.025%` / max `1.05%` / max phase `0.042°` |
+| 2D topography discrete adjoint & FD gradient (`m5_topography`) | End-to-end $\langle\bm{J}\bm{v},\bm{w}\rangle$ vs $\langle\bm{v},\bm{J}^T\bm{w}\rangle$; central FD ($h=10^{-6}$) at sloped flank / crest / valley / interior | Dot product `6.63e-14`; $\bm{P}/\bm{P}^T$ `5.53e-15`; FD `5.37e-7` / `1.12e-6` / `4.69e-8` / `3.04e-7` |
+
+## 4. COPROD2 Input Mapping, Worked EDI Check & Bundled Conductance Post-Processing
+
+- **Source data**: 35 static-shift-corrected MTNet EDI files (`pcs014c.edi` through `pc5000c.edi`), 29 core frequencies (`0.00055-9.00 Hz`), 3,800 TE+TM scalar data (950 per component after 260 missing entries). Initial uniform half-space: `4.8755 Ohm·m` exact median in `examples/coprod2/{fine,coarse}.mesh` (rounded to `4.9 Ohm·m` in the text and SimPEG reference; 1-DOF pre-alignment shifts the default reference by $\Delta c=+0.137$ to `6.68 Ohm·m`).
+- **Profile projection**: WGS84 eastward projection from westernmost station `pcs014` ($y = 0.0\,\mathrm{km}$) to `pc5000` ($y = 406.07\,\mathrm{km}$), mapping EDI $Z_{xy}$ to TE ($\rho_{xy}, \phi_{xy}$) and $Z_{yx}$ to TM ($\rho_{yx}, \phi_{yx}$). Check stations in Fig. 11: `pcs008` ($60.7\,\mathrm{km}$), `pc5014` ($179.0\,\mathrm{km}$), `pc5010` ($238.3\,\mathrm{km}$), `pc5004` ($342.7\,\mathrm{km}$).
+- **Error propagation & floor merging**: From field-unit EDI impedance $Z$ ($\mathrm{mV/(km\cdot nT)}$) and variance $\mathrm{var}(Z)$, $\rho_a = (0.2/f)|Z|^2$, $\phi = \arg(Z)$, $\sigma_\rho/\rho = 2\sqrt{\mathrm{var}(Z)}/|Z|$, and $\sigma_\phi = (180^\circ/\pi)\sqrt{\mathrm{var}(Z)}/|Z|$. Per-datum standard error is $\sigma_i = \max(\sigma_{i,\mathrm{EDI}},\, \sigma_{i,\mathrm{floor}})$ with $5.0\%$ apparent resistivity and $1.45^\circ$ phase floors. **Worked dual-mode check (`pcs008` / site `s28`, $y=60.724\,\mathrm{km}$, $f=0.070323\,\mathrm{Hz}$, $T=14.2200\,\mathrm{s}$)**: raw $Z_{xy}=(1.01892, 0.514691)$, $\mathrm{var}=1.35012\times 10^{-5}$ $\to$ $\rho_{xy}=3.7060\,\Omega\cdot\mathrm{m}$ (raw `0.64%`), $\phi_{xy}=26.800^\circ$ (raw `0.184°`) $\to$ floored `obs.dat`: `3.7060 ± 0.1853 Ω·m`, `26.800° ± 1.45°`; raw $Z_{yx}=(-1.07637, -0.504209)$, $\mathrm{var}=1.15067\times 10^{-5}$ $\to$ $\rho_{yx}=4.0180\,\Omega\cdot\mathrm{m}$ (raw `0.57%`), $\phi_{yx}=-154.900^\circ$ (raw `0.164°`) $\to$ floored `obs.dat`: `4.0180 ± 0.2009 Ω·m`, `-154.900° ± 1.45°`. Endpoint and four-station statistics use the common modulo-$180^\circ$ residual scorer (Sec. 2.2; ESM Table S9).
+- **Self-contained conductance post-processing (`scripts/compute_coprod2_conductance.py`)**:
+  - Bundled archived final models & SHA-256 checksums:
+    - `examples/coprod2/reference_models/ours_model.mesh`: `2aaf3ef3e6fb895739ef8d372b0e5803fff74fb4bba6c18a5633b7f842463f3c`
+    - `examples/coprod2/reference_models/simpeg_mesh.npz`: `dffe0e5ecaa1bf6e73e5d855e609c1f1cd9e8ea4df6c4b38a739486d0ef217fc`
+    - `examples/coprod2/reference_models/simpeg_model.npy`: `3cb9735847550f4f130c5ad01ef9496f228c52d3f32e03aff4a5de2c94c197c6`
+    - `examples/coprod2/reference_models/coprod2_conductance_results.json`: `a0472a74b491e5deae6262504721d87f7464089243964fa67131b68f50e1ec3c`
+  - One-command reproduction (after `pip install -r scripts/requirements.txt`):
+    ```bash
+    python3 scripts/compute_coprod2_conductance.py \
+      --our-mesh examples/coprod2/reference_models/ours_model.mesh \
+      --simpeg-mesh examples/coprod2/reference_models/simpeg_mesh.npz \
+      --simpeg-model examples/coprod2/reference_models/simpeg_model.npy
+    ```
+  - **Contact & ABI/License note**: Peijie Wang (`wangpj@yangtzeu.edu.cn`); `psmt2d_fwd` exposes 14 `mt2d_*` C ABI symbols over a single retained session (MIT source license; Intel MKL PARDISO linked under Intel's separate free runtime license).
+  - Reproduces all Williston Basin/TOBE ($0.5\text{--}3.0\,\mathrm{km}$, $\Delta y=1\,\mathrm{km}$, $\Delta z=50\,\mathrm{m}$) and NACP ($[8,30]$, $[5,35]$, $[8,40]\,\mathrm{km}$, $\Delta y=1\,\mathrm{km}$, $\Delta z=250\,\mathrm{m}$, 111 columns spanning $y\in[130,240]\,\mathrm{km}$ inclusive) conductances reported in Section 5.4 and ESM Table S10: `PSMT2D-MGOpt` masked TOBE median `369.47 S` (`369 S`), mean `479.20 S`; `SimPEG` linear interpolation `2,943.26 -> 524.95 S` (masked median `357.07 S`), cell lookup `6,548.74 -> 571.07 S` (masked median `365.51 S`); NACP `[8,30] km` peaks `21,706.5 S` at `185 km` (mean `2,152.2 S`, trapezoidal lateral integral `238.83 MS·m`) vs. `20,206.7 S` at `184 km` (mean `2,632.3 S`, `292.16 MS·m`).

@@ -1,0 +1,11 @@
+data obs.dat
+mesh flat_fine.mesh
+coarse_mesh flat_coarse.mesh
+output out_flat
+forward_discretization hp3
+nested_mgopt 1
+adaptive 1
+model smooth
+algorithm lbfgs
+lambda0 auto
+rms_target 1.0

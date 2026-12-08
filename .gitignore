@@ -1,0 +1,30 @@
+# Build artifacts
+build/
+build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Run outputs
+runs/
+examples/*/out/
+examples/*/work_*/
+
+# Python & OS
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+.vscode/
+.idea/
+
+examples/*/out_*/
+examples/*/*.log
