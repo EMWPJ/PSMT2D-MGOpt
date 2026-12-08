@@ -231,5 +231,5 @@ python3 scripts/check_run.py coprod2 --ablation full_freq
 ## C ABI、并发边界与许可协议
 
 - **C ABI**：`psmt2d_fwd` 导出 14 个 `mt2d_*` 符号（`psmt2d_fwd/include/psmt2d/psmt2d_c_api.h`），带顶层异常转状态码保护，作用于单进程保留会话（`inv2d` 在 Linux/macOS 上经 POSIX `dlopen` 加载；单进程内不支持多反演实例并发重入，多进程并发运行时需分别指定独立 `MT2D_OUT_DIR`）。
-- **许可协议**：MIT 许可协议涵盖 `PSMT2D-MGOpt` 源码本体（详见 `LICENSE`）。稀疏直接求解后端链接免费分发的闭源 Intel oneAPI MKL PARDISO 运行库，适用 Intel 独立运行库许可。
+- **许可协议**：GNU 宽通用公共许可证第 3 版（LGPL-3.0）涵盖 `PSMT2D-MGOpt` 源码本体（详见 `LICENSE` 与 `COPYING`）。稀疏直接求解后端动态链接免费分发的闭源 Intel oneAPI MKL PARDISO 运行库，适用 Intel 独立运行库许可。
 - **联系方式**：王培杰（`wangpj@yangtzeu.edu.cn`），油气资源教育部重点实验室（长江大学），武汉 430100。

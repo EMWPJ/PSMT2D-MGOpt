@@ -231,5 +231,5 @@ See [REPRODUCIBILITY_MANIFEST.md](REPRODUCIBILITY_MANIFEST.md) for full checksum
 ## C ABI, Concurrency & License
 
 - **C ABI**: `psmt2d_fwd` exports 14 `mt2d_*` symbols (`psmt2d_fwd/include/psmt2d/psmt2d_c_api.h`) with top-level exception-to-status guards over a single retained process-wide session (loaded by `inv2d` via POSIX `dlopen` on Linux/macOS; non-reentrant across concurrent inversions in one process, and separate processes should use distinct `MT2D_OUT_DIR` directories).
-- **License**: MIT License covers `PSMT2D-MGOpt` source code (see `LICENSE`). The sparse direct backend links against the free-of-charge, closed-source Intel oneAPI MKL PARDISO runtime under Intel's separate runtime license.
+- **License**: GNU Lesser General Public License v3.0 (LGPL-3.0) covers `PSMT2D-MGOpt` source code (see `LICENSE` and `COPYING`). The sparse direct backend dynamically links against the free-of-charge, closed-source Intel oneAPI MKL PARDISO runtime under Intel's separate runtime license.
 - **Contact**: Peijie Wang (`wangpj@yangtzeu.edu.cn`), Key Laboratory of Exploration Technologies for Oil and Gas Resources (Yangtze University), Ministry of Education, Wuhan 430100, China.
