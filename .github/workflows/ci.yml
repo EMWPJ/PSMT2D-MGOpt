@@ -11,8 +11,11 @@ jobs:
   build-and-verify:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 compatible)
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+            "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git log -1 --oneline
 
       - name: Install GCC, CMake, Eigen3, and Intel MKL runtime
         run: |
