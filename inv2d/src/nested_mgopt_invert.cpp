@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Peijie Wang et al.
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 // See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 
 #include "inv2d/nested_mgopt.hpp"
@@ -54,12 +54,12 @@ bool env_flag_enabled(const char* name) {
   return val != nullptr && val[0] != '\0' && val[0] != '0';
 }
 
-// Holds all shared state across the three phases of the FMG-Nested-MG/Opt driver:
-//   Phase 1: Coarse-grid FMG warm start (1-DOF background alignment, Rayleigh lambda0
+// Holds all shared state across the three multiscale stages (plus optional KKT polish):
+//   Stage 1: Coarse-grid FMG warm start (1-DOF background alignment, Rayleigh lambda0
 //            calibration, coarse GNCG annealing) prolonged to the fine grid.
-//   Phase 2: Fine-grid verification, optional two-grid tau_H MG/Opt V-cycles, and
-//            fine-grid GNCG finish with noise-floor plateau protection.
-//   Phase 3: Feasible minimum-structure KKT polishing (min Phi_m s.t. Phi_d <= target).
+//   Stage 2: Fine-grid verification and optional two-grid tau_c MG/Opt V-cycles.
+//   Stage 3: Fine-grid GNCG finish with adaptive cooling and noise-floor plateau stopping.
+//   Optional polish: Feasible minimum-structure KKT polishing (min Phi_m s.t. Phi_d <= target).
 struct MgoptDriver {
   const Control& control;
   ForwardMesh& fine_mesh;
@@ -555,7 +555,9 @@ struct MgoptDriver {
         break;
       }
       if (rms_f > rms_target && (!r.first || r.second < 0.05 || lambda * phi_m_f > phi_d_f) && lambda > lambda_min) {
-        const double ratio = std::max(0.1, std::min(0.5, target_phi_d / phi_d_f));
+        const bool damp_plat = env_flag_enabled("PSMT2D_DAMP_PLATEAU_COOL");
+        double ratio = std::max(0.1, std::min(0.5, target_phi_d / phi_d_f));
+        if (damp_plat && fine_plat > 0) ratio = 0.5;
         lambda = std::max(lambda_min, lambda * ratio);
       }
     }
@@ -582,9 +584,10 @@ struct MgoptDriver {
     for (size_t i = 0; i < ne_c; ++i) g_dc[i] = raw_gc[static_cast<size_t>(coarse_e.full_idx[i])];
     ModelHessian H_c_cur;
     eval_model_term(ps_c, H_c, m_c, coarse_e.prior, pm_c, hm_c, H_c_cur, nonquad_model);
+    const bool zero_tau = env_flag_enabled("PSMT2D_MGOPT_ZERO_TAU");
     for (size_t i = 0; i < ne_c; ++i) {
       g_c0[i] = g_dc[i] + lambda * hm_c[i];
-      tau_H[i] = r_H[i] - g_c0[i];
+      tau_H[i] = zero_tau ? 0.0 : (r_H[i] - g_c0[i]);
     }
     double psi_c = pd_c + lambda * pm_c;
 
@@ -808,6 +811,40 @@ struct MgoptDriver {
           for (size_t i = 0; i < ne_f; ++i) g_d_f[i] = raw_g[static_cast<size_t>(fine_e.full_idx[i])];
           freq_energy_f = compute_freq_energy(res, irls_w_f);
           if (rms_f < 2.0 * rms_target || skip_vcycle) {
+            if (skip_vcycle && env_flag_enabled("PSMT2D_SKIP_VCYCLE_RESCALE_LAM")) {
+              Vector qf(ne_f), hqf;
+              for (size_t i = 0; i < ne_f; ++i) qf[i] = (i & 1u) ? -1.0 : 1.0;
+              double qnf = std::sqrt(dot(qf, qf));
+              for (double& v : qf) v /= std::max(1e-24, qnf);
+              double lam_max_hf = 0.0;
+              for (int pit = 0; pit < 6; ++pit) {
+                hessian_times(H_f, qf, hqf);
+                lam_max_hf = dot(qf, hqf);
+                qnf = std::sqrt(dot(hqf, hqf));
+                if (!(qnf > 1e-24)) break;
+                for (size_t i = 0; i < ne_f; ++i) qf[i] = hqf[i] / qnf;
+              }
+              const double gd2_f = dot(g_d_f, g_d_f);
+              const double gfn = std::sqrt(gd2_f);
+              double ut_hd_uf = 0.0;
+              if (gfn > 1e-24) {
+                Vector full_u(fine_mesh.y.size(), 0.0);
+                for (size_t i = 0; i < ne_f; ++i) full_u[static_cast<size_t>(fine_e.full_idx[i])] = g_d_f[i] / gfn;
+                Vector ju_f;
+                if (fine_session.jvp(full_f, full_u, ju_f, error) == 0 && ju_f.size() == data.size()) {
+                  for (size_t i = 0; i < ju_f.size(); ++i) {
+                    const double w = (i < irls_w_f.size()) ? irls_w_f[i] : 1.0;
+                    ut_hd_uf += 2.0 * w * ju_f[i] * ju_f[i];
+                  }
+                }
+              }
+              const double lam_recal = rayleigh_gn_lambda0(ut_hd_uf, lam_max_hf,
+                  std::max(lambda_min, phi_d_f / std::max(1.0e-12, ps_f.unit_shift_energy())));
+              if (lam_recal > lambda) {
+                lambda = lam_recal;
+                lambda_init = std::max(lambda_init, lambda);
+              }
+            }
             use_coarse_mg = false;
             fine_session_ready = true;
             run_fine_finish_loop(fine_session, false);
@@ -900,6 +937,10 @@ struct MgoptDriver {
             const std::pair<bool, double> sm = run_fine_step(fine_session, !coarse_accepted, 6);
             std::fprintf(stderr, "mgopt handoff_to_fine acc %d rms %.6f phi_m %.6g lam %.4g rel %.3e t %.1fs\n",
                          sm.first ? 1 : 0, rms_f, phi_m_f, lambda, sm.second, elapsed());
+            fine_session_ready = true;
+            if (rms_f > rms_target && !hit_noise_floor) {
+              run_fine_finish_loop(fine_session, !sm.first);
+            }
           } else if (coarse_converged && (lambda * phi_m_f > phi_d_f) && lambda > lambda_min) {
             const double ratio = std::max(0.1, std::min(0.5, target_phi_d / phi_d_f));
             lambda = std::max(lambda_min, lambda * ratio);
@@ -1118,8 +1159,19 @@ int invert_nested_mgopt(const Control& control, const std::string& lib_path, Inv
     for (double& v : coarse_e.prior) v = std::max(lo_log, std::min(hi_log, v));
   }
 
-  PSRegularization ps_f(fine_e.earth, survey.length_m, control.weight_y, control.weight_z);
-  PSRegularization ps_c(coarse_e.earth, survey.length_m, control.weight_y, control.weight_z);
+  PSSurveyDomain ps_survey_domain;
+  const PSSurveyDomain* ps_domain_ptr = nullptr;
+  if (control.regularization_domain == "survey") {
+    ps_survey_domain.survey_x.reserve(stations.size());
+    ps_survey_domain.survey_z.reserve(stations.size());
+    for (const auto& p : stations) {
+      ps_survey_domain.survey_x.push_back(p.first);
+      ps_survey_domain.survey_z.push_back(p.second);
+    }
+    ps_domain_ptr = &ps_survey_domain;
+  }
+  PSRegularization ps_f(fine_e.earth, survey.length_m, control.weight_y, control.weight_z, 0.0, ps_domain_ptr);
+  PSRegularization ps_c(coarse_e.earth, survey.length_m, control.weight_y, control.weight_z, 0.0, ps_domain_ptr);
   ModelHessian H_f, H_c;
   ps_f.smooth_hessian(H_f);
   ps_c.smooth_hessian(H_c);

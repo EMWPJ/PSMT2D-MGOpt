@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Peijie Wang et al.
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 // See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 
 // Mesh loading, mixed-order P2/P4 DOF numbering, CSR sparsity construction,
@@ -266,11 +266,34 @@ bool SolverSession::load_mesh_and_material(const std::string& base) {
     }
   }
 
-  if (const char* s = std::getenv("MT2D_SIDE_SIG")) side_sig = std::atof(s);
-  if (const char* s = std::getenv("MT2D_SIDE_DL")) side_dL = std::atof(s);
-  if (const char* s = std::getenv("MT2D_SIDE_DR")) side_dR = std::atof(s);
-  if (const char* s = std::getenv("MT2D_OUT_DIR")) out_dir = s;
-  else out_dir = ".";
+  side_sig = 0.01;
+  side_dL = 0.0;
+  side_dR = 0.0;
+  has_explicit_side_dL = false;
+  has_explicit_side_dR = false;
+  {
+    const char* s = std::getenv("MT2D_SIDE_SIG");
+    if (s != nullptr && s[0] != '\0') side_sig = std::atof(s);
+  }
+  {
+    const char* s = std::getenv("MT2D_SIDE_DL");
+    if (s != nullptr && s[0] != '\0') {
+      side_dL = std::atof(s);
+      has_explicit_side_dL = true;
+    }
+  }
+  {
+    const char* s = std::getenv("MT2D_SIDE_DR");
+    if (s != nullptr && s[0] != '\0') {
+      side_dR = std::atof(s);
+      has_explicit_side_dR = true;
+    }
+  }
+  {
+    const char* s = std::getenv("MT2D_OUT_DIR");
+    if (s != nullptr && s[0] != '\0') out_dir = s;
+    else out_dir = ".";
+  }
 
   if (!geom_cached) {
     bary = std::move(f_bary);
@@ -278,8 +301,8 @@ bool SolverSession::load_mesh_and_material(const std::string& base) {
     if (!build_geometry()) return false;
     geom_cached = true;
   } else if (has_auto_side_d) {
-    if (!std::getenv("MT2D_SIDE_DL") || side_dL == 0.0) side_dL = auto_dL;
-    if (!std::getenv("MT2D_SIDE_DR") || side_dR == 0.0) side_dR = auto_dR;
+    if (!has_explicit_side_dL) side_dL = auto_dL;
+    if (!has_explicit_side_dR) side_dR = auto_dR;
   }
   const double t1 = profile_on ? now_s() : 0.0;
   if (profile_on) prof_io += (t1 - t0);
@@ -729,8 +752,8 @@ bool SolverSession::build_geometry() {
   if (found_iface) {
     auto_dL = detected_dL;
     auto_dR = detected_dR;
-    if (!std::getenv("MT2D_SIDE_DL") || side_dL == 0.0) side_dL = auto_dL;
-    if (!std::getenv("MT2D_SIDE_DR") || side_dR == 0.0) side_dR = auto_dR;
+    if (!has_explicit_side_dL) side_dL = auto_dL;
+    if (!has_explicit_side_dR) side_dR = auto_dR;
   }
 
   // Area-weighted downward-normal derivative stencils (d/dn = ny*d/dy + nz*d/dz)

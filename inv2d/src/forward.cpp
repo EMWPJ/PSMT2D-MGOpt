@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Peijie Wang et al.
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 // See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 
 #include "inv2d/hp3_interval.h"
@@ -1179,8 +1179,8 @@ int run_forward_impl(const ForwardMesh& mesh, const std::vector<double>& freqs, 
     env.set("MKL_NUM_THREADS", threads);
     env.set("VECLIB_MAXIMUM_THREADS", threads);
     env.set("MT2D_SIDE_SIG", side);
-    env.set("MT2D_SIDE_DL", dl);
-    env.set("MT2D_SIDE_DR", dr);
+    env.set("MT2D_SIDE_DL", request.side_depth_left != 0.0 ? std::string(dl) : std::string());
+    env.set("MT2D_SIDE_DR", request.side_depth_right != 0.0 ? std::string(dr) : std::string());
     env.set("MT2D_OUT_DIR", out_dir);
     env.set("BMT_SIGMA_LINEAR_CONTRAST", "0");
     typedef void (*SetMask)(const int*, const int*, int);

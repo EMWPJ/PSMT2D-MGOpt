@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Peijie Wang et al.
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 // See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 
 #ifndef PSMT2D_SOLVER_SESSION_HPP
@@ -141,6 +141,7 @@ class SolverSession {
   double side_sig = 0.01, side_dL = 0.0, side_dR = 0.0;
   double auto_dL = 0.0, auto_dR = 0.0;
   bool has_auto_side_d = false;
+  bool has_explicit_side_dL = false, has_explicit_side_dR = false;
   double x0 = 0.0, x1 = 0.0;
 
   // Optional per-stage timing accumulators (enabled when PSMT2D_PROFILE=1).

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Peijie Wang et al.
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 # See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 """Build and verify Model M5 (2D Ridge-and-Valley Topography Benchmark) for PSMT2D-MGOpt.
 
@@ -13,7 +13,7 @@ Topography z_surf(y) (z positive downward, meters):
 Subsurface true resistivity (background 100 ohm-m):
   - Sub-ridge conductor: 5 ohm-m in y in [-6.5, -1.5] km, z in [1.0, 3.2] km
   - Sub-valley resistor: 1000 ohm-m in y in [2.0, 7.0] km, z in [1.2, 3.5] km
-  (smooth 200 m transition width so C1 Powell-Sabin splines represent it cleanly)
+  (smooth 180 m transition half-width so C1 Powell-Sabin splines represent it cleanly)
 """
 import json
 import os

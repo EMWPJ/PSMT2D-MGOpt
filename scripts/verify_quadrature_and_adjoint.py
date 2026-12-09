@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Peijie Wang et al.
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 # See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 """Verify three core numerical properties referenced in Section 5.1 & ESM Table S1:
   1. 4-subtriangle 100-point composite quadrature vs. 6-micro-triangle-aligned 216-point
@@ -388,6 +388,10 @@ def main() -> int:
                     help="Explicit non-uniform .mesh file to check directly")
     ap.add_argument("--top-k", type=int, default=300, help="Highest-contrast earth triangles to inspect")
     ap.add_argument("--build-dir", type=pathlib.Path, default=REPO / "build", help="CMake build directory")
+    ap.add_argument("--work-dir", type=pathlib.Path, default=None,
+                    help="Explicit work directory (containing mesh.config) for C ABI <Jv,w>==<v,J^Tw> check")
+    ap.add_argument("--max-quad-err", type=float, default=2.0e-3,
+                    help="Upper bound assertion on max relative Frobenius quadrature error")
     args = ap.parse_args()
 
     reg_bin = args.build_dir / "inv2d" / "inv2d_regularization_unit"
@@ -397,10 +401,14 @@ def main() -> int:
               f"fallback_edges={res['n_fallback_edges']}): "
               f"TE med={res['te_median']:.3e} max={res['te_max']:.3e} | "
               f"TM med={res['tm_median']:.3e} max={res['tm_max']:.3e}")
-        verify_c_abi_adjoint(args.build_dir, None)
+        assert res["n_fallback_edges"] == 0, f"Unexpected PS fallback edges: {res['n_fallback_edges']}"
+        assert res["te_max"] < args.max_quad_err and res["tm_max"] < args.max_quad_err, (
+            f"Quadrature error exceeded {args.max_quad_err}: TE={res['te_max']:.3e}, TM={res['tm_max']:.3e}"
+        )
+        verify_c_abi_adjoint(args.build_dir, args.work_dir)
         return 0
 
-    first_work = None
+    first_work = args.work_dir
     for case in args.cases:
         cdir = REPO / "examples" / case
         model_path = cdir / "out" / "model.mesh"
@@ -415,6 +423,10 @@ def main() -> int:
               f"fallback_edges={res['n_fallback_edges']}): "
               f"TE med={res['te_median']:.3e} max={res['te_max']:.3e} | "
               f"TM med={res['tm_median']:.3e} max={res['tm_max']:.3e}")
+        assert res["n_fallback_edges"] == 0, f"Unexpected PS fallback edges: {res['n_fallback_edges']}"
+        assert res["te_max"] < args.max_quad_err and res["tm_max"] < args.max_quad_err, (
+            f"Quadrature error exceeded {args.max_quad_err}: TE={res['te_max']:.3e}, TM={res['tm_max']:.3e}"
+        )
         if reg_bin.exists() and (cdir / "obs.dat").exists():
             out = subprocess.check_output([str(reg_bin), str(cdir / "fine.mesh"), str(cdir / "obs.dat")], text=True).strip()
             print(f"[{case}] inv2d_regularization_unit E_unit = {out}")
@@ -422,8 +434,12 @@ def main() -> int:
         if st_path.exists():
             st = json.loads(st_path.read_text(encoding="utf-8"))
             print(f"[{case}] intergrid P/P^T transpose_rel = {st['transpose_rel']:.3e}")
+            assert st["transpose_rel"] < 1.0e-11, f"Intergrid P/P^T error too large: {st['transpose_rel']}"
         if first_work is None and (cdir / "out" / "work_coarse" / "mesh.config").exists():
             first_work = cdir / "out" / "work_coarse"
+    assert first_work is not None and (first_work / "mesh.config").exists(), (
+        "No work directory with mesh.config available for C ABI <Jv,w>==<v,J^Tw> adjoint assertion"
+    )
     verify_c_abi_adjoint(args.build_dir, first_work)
     return 0
 

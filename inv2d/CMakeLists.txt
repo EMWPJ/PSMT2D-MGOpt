@@ -97,3 +97,10 @@ target_link_libraries(inv2d_imprint PRIVATE inv2d)
 
 add_executable(inv2d_regularization_unit src/regularization_unit_cli.cpp)
 target_link_libraries(inv2d_regularization_unit PRIVATE inv2d)
+
+add_executable(inv2d_unit_tests src/unit_tests.cpp)
+target_link_libraries(inv2d_unit_tests PRIVATE inv2d)
+
+include(GNUInstallDirs)
+install(TARGETS inv2d_cli inv2d_synth inv2d_imprint inv2d_regularization_unit
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

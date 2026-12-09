@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Peijie Wang et al.
-# SPDX-License-Identifier: LGPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 # See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 """Verify 2D topography forward-solver accuracy across four tests:
 1. Mesh-refinement convergence on M5 homogeneous 100 ohm-m ridge-valley (subdiv 1,2,4,8).
@@ -314,6 +314,160 @@ def independent_scipy_p2_tm(V, T, attr, stat_idx, freq, sigma=0.01):
     return rho_tm, phs_tm
 
 
+def independent_scipy_p2_te(V, T, attr, stat_idx, freq, sigma=0.01, sigma_air=1e-12):
+    """Independent pure-SciPy P2 FEM solver for 2D TE mode on air-earth topography.
+    Solves -div(grad E_x) - i*omega*mu0*sigma E_x = 0 (exp(-i*omega*t)) with 1D halfspace
+    Dirichlet BC on outer boundary (linear in air, exponential in earth).
+    Computes H_t = (1/(i*omega*mu0)) dE_x/dn on underground station stars.
+    """
+    omega = 2.0 * np.pi * freq
+    k_val = np.sqrt(-1j * omega * MU0 * sigma)
+    nt = len(T)
+
+    # Identify air-earth interface & outer boundary edges
+    edge_flags = {}
+    edge_cnt = {}
+    for ti, tri in enumerate(T):
+        bit = 2 if attr[ti] < 0 else 1
+        for s in range(3):
+            a, b = int(tri[(s + 1) % 3]), int(tri[(s + 2) % 3])
+            key = (a, b) if a < b else (b, a)
+            edge_flags[key] = edge_flags.get(key, 0) | bit
+            edge_cnt[key] = edge_cnt.get(key, 0) + 1
+
+    edge_mid = {}
+    coords = list(V)
+    elem_dofs = np.zeros((nt, 6), dtype=int)
+    for e, tri in enumerate(T):
+        elem_dofs[e, :3] = tri
+        for s in range(3):
+            a, b = int(tri[(s + 1) % 3]), int(tri[(s + 2) % 3])
+            key = (a, b) if a < b else (b, a)
+            if key not in edge_mid:
+                edge_mid[key] = len(coords)
+                coords.append(0.5 * (V[a] + V[b]))
+            elem_dofs[e, 3 + s] = edge_mid[key]
+    coords = np.array(coords)
+    ndof = len(coords)
+
+    min_y, max_y = 1e30, -1e30
+    z_dL, z_dR = 0.0, 0.0
+    stat_ty = np.zeros(len(stat_idx))
+    stat_tz = np.zeros(len(stat_idx))
+    v_to_s = {v: i for i, v in enumerate(stat_idx)}
+    for (a, b), fl in edge_flags.items():
+        if fl == 3:
+            u, v = (a, b) if V[a, 0] <= V[b, 0] else (b, a)
+            if V[u, 0] < min_y:
+                min_y = float(V[u, 0]); z_dL = float(V[u, 1])
+            if V[v, 0] > max_y:
+                max_y = float(V[v, 0]); z_dR = float(V[v, 1])
+            dy, dz = V[v, 0] - V[u, 0], V[v, 1] - V[u, 1]
+            if u in v_to_s:
+                stat_ty[v_to_s[u]] += dy; stat_tz[v_to_s[u]] += dz
+            if v in v_to_s:
+                stat_ty[v_to_s[v]] += dy; stat_tz[v_to_s[v]] += dz
+
+    is_outer = np.zeros(ndof, dtype=bool)
+    for (a, b), cnt in edge_cnt.items():
+        if cnt == 1:
+            is_outer[a] = True; is_outer[b] = True; is_outer[edge_mid[(a, b)]] = True
+
+    q_bary = np.array([
+        [1/3, 1/3, 1/3],
+        [0.059715871789770, 0.470142064105115, 0.470142064105115],
+        [0.470142064105115, 0.059715871789770, 0.470142064105115],
+        [0.470142064105115, 0.470142064105115, 0.059715871789770],
+        [0.797426985353087, 0.101286507323456, 0.101286507323456],
+        [0.101286507323456, 0.797426985353087, 0.101286507323456],
+        [0.101286507323456, 0.101286507323456, 0.797426985353087],
+    ])
+    q_w = np.array([0.225, 0.132394152788506, 0.132394152788506, 0.132394152788506,
+                    0.125939180544827, 0.125939180544827, 0.125939180544827])
+
+    def p2_eval(L):
+        l0, l1, l2 = L
+        N = np.array([l0*(2*l0-1), l1*(2*l1-1), l2*(2*l2-1), 4*l1*l2, 4*l2*l0, 4*l0*l1])
+        dL = np.array([
+            [4*l0-1, 0, 0], [0, 4*l1-1, 0], [0, 0, 4*l2-1],
+            [0, 4*l2, 4*l1], [4*l2, 0, 4*l0], [4*l1, 4*l0, 0],
+        ])
+        return N, dL
+
+    ref_M = np.zeros((6, 6))
+    ref_G = [np.zeros((6, 6)), np.zeros((6, 6)), np.zeros((6, 6))]
+    for q in range(len(q_w)):
+        N, dL = p2_eval(q_bary[q])
+        ref_M += q_w[q] * np.outer(N, N)
+        dx = dL[:, 0] - dL[:, 2]; dy = dL[:, 1] - dL[:, 2]
+        ref_G[0] += q_w[q] * np.outer(dx, dx)
+        ref_G[1] += q_w[q] * (np.outer(dx, dy) + np.outer(dy, dx))
+        ref_G[2] += q_w[q] * np.outer(dy, dy)
+
+    y0, z0 = V[T[:, 0], 0], V[T[:, 0], 1]
+    y1, z1 = V[T[:, 1], 0], V[T[:, 1], 1]
+    y2, z2 = V[T[:, 2], 0], V[T[:, 2], 1]
+    det = (y1 - y0) * (z2 - z0) - (y2 - y0) * (z1 - z0)
+    area = 0.5 * np.abs(det)
+    gl00 = (z1 - z2) / det; gl01 = (y2 - y1) / det
+    gl10 = (z2 - z0) / det; gl11 = (y0 - y2) / det
+    g00 = gl00**2 + gl01**2
+    g01 = gl00*gl10 + gl01*gl11
+    g11 = gl10**2 + gl11**2
+
+    # Vectorized sparse assembly
+    sig_e = np.where(attr > 0, sigma, sigma_air)
+    Ae = (area[:, None, None] * (g00[:, None, None] * ref_G[0] + g01[:, None, None] * ref_G[1] + g11[:, None, None] * ref_G[2])
+          + (area * sig_e * (-1j * omega * MU0))[:, None, None] * ref_M)
+    rr = np.repeat(elem_dofs, 6, axis=1).ravel()
+    cc = np.tile(elem_dofs, (1, 6)).ravel()
+    A = sp.csc_matrix((Ae.ravel(), (rr, cc)), shape=(ndof, ndof))
+
+    u_bc = np.zeros(ndof, dtype=np.complex128)
+    x0, x1 = float(V[:, 0].min()), float(V[:, 0].max())
+    for i in np.flatnonzero(is_outer):
+        frac = (coords[i, 0] - x0) / max(1.0, x1 - x0)
+        z_d = float(coords[i, 1])
+        uL = (1.0 + k_val * (z_dL - z_d)) if z_d <= z_dL else np.exp(-k_val * (z_d - z_dL))
+        uR = (1.0 + k_val * (z_dR - z_d)) if z_d <= z_dR else np.exp(-k_val * (z_d - z_dR))
+        u_bc[i] = uL + (uR - uL) * frac
+
+    free = ~is_outer
+    u = u_bc.copy()
+    u[free] = spla.spsolve(A[free][:, free], -(A[free][:, is_outer] @ u_bc[is_outer]))
+
+    rho_te = np.zeros(len(stat_idx))
+    phs_te = np.zeros(len(stat_idx))
+    earth_idx = np.flatnonzero(attr > 0)
+    for s_i, vid in enumerate(stat_idx):
+        tn = np.hypot(stat_ty[s_i], stat_tz[s_i])
+        ny, nz = (-stat_tz[s_i] / tn, stat_ty[s_i] / tn) if tn > 0 else (0.0, 1.0)
+        if nz < 0:
+            ny, nz = -ny, -nz
+        asum = 0.0; de = 0.0j
+        for e in earth_idx:
+            tri = T[e]
+            for lv in range(3):
+                if tri[lv] == vid:
+                    L = np.zeros(3); L[lv] = 1.0
+                    _, dL = p2_eval(L)
+                    gl = np.array([
+                        [(z1[e]-z2[e])/det[e], (y2[e]-y1[e])/det[e]],
+                        [(z2[e]-z0[e])/det[e], (y0[e]-y2[e])/det[e]],
+                        [(z0[e]-z1[e])/det[e], (y1[e]-y0[e])/det[e]],
+                    ])
+                    grad = dL @ gl
+                    gn = ny * grad[:, 0] + nz * grad[:, 1]
+                    de += area[e] * np.dot(gn, u[elem_dofs[e]])
+                    asum += area[e]
+        de /= asum
+        ht = de / (1j * omega * MU0)
+        zte = u[vid] / ht
+        rho_te[s_i] = (abs(zte) ** 2) / (omega * MU0)
+        phs_te[s_i] = (-np.angle(zte, deg=True)) % 180.0
+    return rho_te, phs_te
+
+
 def main():
     global WORK
     ap = argparse.ArgumentParser(description="Verify 2D topography forward-solver accuracy.")
@@ -342,31 +496,50 @@ def main():
         p_err = [abs(d_cur[k] - d_ref[k]) for k in d_ref if k[2].startswith("PHS")]
         print(f"  {tag} vs L4_ref8: med_rho={100*np.median(r_err):.4f}%, max_rho={100*max(r_err):.3f}%, med_phs={np.median(p_err):.4f} deg, max_phs={max(p_err):.3f} deg", flush=True)
 
-    # Test 2: Independent SciPy P2 FEM cross-check on M5
-    print("\n[Test 2] Independent SciPy P2 FEM vs PSMT2D-MGOpt on M5 (L3_fine4 mesh)", flush=True)
+    # Test 2: Independent SciPy P2 FEM cross-check on M5 (TE + TM rho_a and phase)
+    print("\n[Test 2] Independent SciPy P2 FEM vs PSMT2D-MGOpt on M5 (L3_fine4 mesh, TE + TM)", flush=True)
     d_l3, V3, T3, A3, S3 = res_levels["L3_fine4"]
     for f_chk in (0.01, 10.0):
         T_chk = round(1.0 / f_chk, 8)
-        rho_sp, phs_sp = independent_scipy_p2_tm(V3, T3, A3, S3, f_chk, sigma=0.01)
-        rho_ps = np.array([d_l3[(T_chk, round(x, 2), "RHOYX")] for x in m5_stats])
-        rel = np.abs(rho_ps - rho_sp) / rho_sp
-        print(f"  f={f_chk} Hz TM rho_yx: med_diff={100*np.median(rel):.4f}%, max_diff={100*np.max(rel):.3f}% | crest: PSMT2D={rho_ps[10]:.2f} vs SciPy={rho_sp[10]:.2f} | valley: PSMT2D={rho_ps[21]:.2f} vs SciPy={rho_sp[21]:.2f}", flush=True)
+        rho_sp_tm, phs_sp_tm = independent_scipy_p2_tm(V3, T3, A3, S3, f_chk, sigma=0.01)
+        rho_sp_te, phs_sp_te = independent_scipy_p2_te(V3, T3, A3, S3, f_chk, sigma=0.01)
+        rho_ps_tm = np.array([d_l3[(T_chk, round(x, 2), "RHOYX")] for x in m5_stats])
+        phs_ps_tm = np.array([d_l3[(T_chk, round(x, 2), "PHSYX")] for x in m5_stats])
+        rho_ps_te = np.array([d_l3[(T_chk, round(x, 2), "RHOXY")] for x in m5_stats])
+        phs_ps_te = np.array([d_l3[(T_chk, round(x, 2), "PHSXY")] for x in m5_stats])
+        rel_tm = np.abs(rho_ps_tm - rho_sp_tm) / rho_sp_tm
+        dp_tm = np.abs(phs_ps_tm - phs_sp_tm)
+        rel_te = np.abs(rho_ps_te - rho_sp_te) / rho_sp_te
+        dp_te = np.abs(phs_ps_te - phs_sp_te)
+        print(f"  f={f_chk} Hz TE: med_rho={100*np.median(rel_te):.4f}%, max_rho={100*np.max(rel_te):.3f}%, "
+              f"med_phs={np.median(dp_te):.4f} deg, max_phs={np.max(dp_te):.3f} deg", flush=True)
+        print(f"  f={f_chk} Hz TM: med_rho={100*np.median(rel_tm):.4f}%, max_rho={100*np.max(rel_tm):.3f}%, "
+              f"med_phs={np.median(dp_tm):.4f} deg, max_phs={np.max(dp_tm):.3f} deg | "
+              f"crest: {rho_ps_tm[10]:.2f} vs {rho_sp_tm[10]:.2f} | valley: {rho_ps_tm[21]:.2f} vs {rho_sp_tm[21]:.2f}", flush=True)
 
-    # Test 3: Non-zero lateral elevation escarpment (z_L=-400m, z_R=+400m)
-    print("\n[Test 3] Escarpment (z_L=-400m -> z_R=+400m, 100 ohm-m)", flush=True)
+    # Test 3: Non-zero lateral elevation escarpment (z_L=-400m, z_R=+400m) + independent SciPy TE/TM
+    print("\n[Test 3] Escarpment (z_L=-400m -> z_R=+400m, 100 ohm-m) + SciPy TE/TM cross-check", flush=True)
     esc_stats = np.linspace(-15000.0, 15000.0, 31)
     mp_esc = WORK / "escarpment.mesh"
     dp_esc = WORK / "escarpment.dat"
-    build_topo_mesh(mp_esc, esc_stats, z_escarpment, 18000.0, 10000.0, 4.5e4, 3.0e8, 2.0e8, surf_subdiv=4)
+    Ve, Te, Ae, Se = build_topo_mesh(mp_esc, esc_stats, z_escarpment, 18000.0, 10000.0, 4.5e4, 3.0e8, 2.0e8, surf_subdiv=4)
     subprocess.run([SYNTH_BIN, "--hp3", str(mp_esc), str(dp_esc), "0.01,1.0,10.0"], env=ENV, check=True, stdout=subprocess.DEVNULL)
     d_esc = parse_dat(dp_esc)
     for f_chk in (0.01, 1.0, 10.0):
         T_chk = round(1.0 / f_chk, 8)
         print(f"  f={f_chk:4g} Hz | Left plateau (-15km, z=-400m): TE={d_esc[(T_chk, -15000.0, 'RHOXY')]:.2f}/{d_esc[(T_chk, -15000.0, 'PHSXY')]:.2f}deg, TM={d_esc[(T_chk, -15000.0, 'RHOYX')]:.2f}/{d_esc[(T_chk, -15000.0, 'PHSYX')]:.2f}deg", flush=True)
         print(f"             | Right plain  (+15km, z=+400m): TE={d_esc[(T_chk, +15000.0, 'RHOXY')]:.2f}/{d_esc[(T_chk, +15000.0, 'PHSXY')]:.2f}deg, TM={d_esc[(T_chk, +15000.0, 'RHOYX')]:.2f}/{d_esc[(T_chk, +15000.0, 'PHSYX')]:.2f}deg", flush=True)
+    rho_sp_ete, phs_sp_ete = independent_scipy_p2_te(Ve, Te, Ae, Se, 1.0, sigma=0.01)
+    rho_sp_etm, phs_sp_etm = independent_scipy_p2_tm(Ve, Te, Ae, Se, 1.0, sigma=0.01)
+    rho_ps_ete = np.array([d_esc[(1.0, round(x, 2), "RHOXY")] for x in esc_stats])
+    phs_ps_ete = np.array([d_esc[(1.0, round(x, 2), "PHSXY")] for x in esc_stats])
+    rho_ps_etm = np.array([d_esc[(1.0, round(x, 2), "RHOYX")] for x in esc_stats])
+    phs_ps_etm = np.array([d_esc[(1.0, round(x, 2), "PHSYX")] for x in esc_stats])
+    print(f"  Escarpment f=1.0 Hz vs SciPy P2: TE med_rho={100*np.median(np.abs(rho_ps_ete-rho_sp_ete)/rho_sp_ete):.4f}% max={100*np.max(np.abs(rho_ps_ete-rho_sp_ete)/rho_sp_ete):.3f}% max_phs={np.max(np.abs(phs_ps_ete-phs_sp_ete)):.3f} deg | "
+          f"TM med_rho={100*np.median(np.abs(rho_ps_etm-rho_sp_etm)/rho_sp_etm):.4f}% max={100*np.max(np.abs(rho_ps_etm-rho_sp_etm)/rho_sp_etm):.3f}% max_phs={np.max(np.abs(phs_ps_etm-phs_sp_etm)):.3f} deg", flush=True)
 
-    # Test 4: Wannamaker et al. (1986) 450-m trapezoidal hill (f=2 Hz)
-    print("\n[Test 4] Wannamaker et al. (1986) 450-m trapezoidal hill (100 ohm-m, f=2 Hz)", flush=True)
+    # Test 4: Wannamaker et al. (1986) 450-m trapezoidal hill (f=2 Hz, TE + TM)
+    print("\n[Test 4] Wannamaker et al. (1986) 450-m trapezoidal hill (100 ohm-m, f=2 Hz, TE + TM)", flush=True)
     base_x = 200.0 + 450.0 / np.tan(np.deg2rad(30.0))  # 979.42 m
     w_stats = np.linspace(-2500.0, 2500.0, 51)
     extra_corners = [-base_x, -200.0, 200.0, base_x]
@@ -376,15 +549,22 @@ def main():
                                      surf_subdiv=4, pad_max=80000.0, z_air=-15000.0, z_bot=80000.0, extra_x=extra_corners)
     subprocess.run([SYNTH_BIN, "--hp3", str(mp_w), str(dp_w), "2.0"], env=ENV, check=True, stdout=subprocess.DEVNULL)
     d_w = parse_dat(dp_w)
-    rho_sp_w, _ = independent_scipy_p2_tm(Vw, Tw, Aw, Sw, 2.0, sigma=0.01)
+    rho_sp_w, phs_sp_w = independent_scipy_p2_tm(Vw, Tw, Aw, Sw, 2.0, sigma=0.01)
+    rho_sp_wte, phs_sp_wte = independent_scipy_p2_te(Vw, Tw, Aw, Sw, 2.0, sigma=0.01)
     rho_ps_w = np.array([d_w[(0.5, round(x, 2), "RHOYX")] for x in w_stats])
+    phs_ps_w = np.array([d_w[(0.5, round(x, 2), "PHSYX")] for x in w_stats])
     rho_te_w = np.array([d_w[(0.5, round(x, 2), "RHOXY")] for x in w_stats])
+    phs_te_w = np.array([d_w[(0.5, round(x, 2), "PHSXY")] for x in w_stats])
     rel_w = np.abs(rho_ps_w - rho_sp_w) / rho_sp_w
-    print(f"  Wannamaker Hill (f=2 Hz): crest TM={rho_ps_w[25]:.2f} (SciPy {rho_sp_w[25]:.2f}), TE={rho_te_w[25]:.2f} | "
-          f"mid-slope (y=600m) TM={rho_ps_w[31]:.2f} (SciPy {rho_sp_w[31]:.2f}) | "
+    dp_w_tm = np.abs(phs_ps_w - phs_sp_w)
+    rel_wte = np.abs(rho_te_w - rho_sp_wte) / rho_sp_wte
+    dp_w_te = np.abs(phs_te_w - phs_sp_wte)
+    print(f"  Wannamaker Hill (f=2 Hz): crest TM={rho_ps_w[25]:.2f} (SciPy {rho_sp_w[25]:.2f}), TE={rho_te_w[25]:.2f} (SciPy {rho_sp_wte[25]:.2f}) | "
+          f"mid-slope (y=600m) TM={rho_ps_w[31]:.2f} (SciPy {rho_sp_w[31]:.2f}), TE={rho_te_w[31]:.2f} (SciPy {rho_sp_wte[31]:.2f}) | "
           f"foot (y=1000m) TM={rho_ps_w[35]:.2f} (SciPy {rho_sp_w[35]:.2f}) | "
           f"far (y=2500m) TM={rho_ps_w[50]:.2f}, TE={rho_te_w[50]:.2f}", flush=True)
-    print(f"  PSMT2D vs SciPy P2 across all 51 stations: med_diff={100*np.median(rel_w):.4f}%, max_diff={100*np.max(rel_w):.3f}%", flush=True)
+    print(f"  PSMT2D vs SciPy P2 (51 stations) TE: med_rho={100*np.median(rel_wte):.4f}%, max_rho={100*np.max(rel_wte):.3f}%, med_phs={np.median(dp_w_te):.4f} deg, max_phs={np.max(dp_w_te):.3f} deg", flush=True)
+    print(f"  PSMT2D vs SciPy P2 (51 stations) TM: med_rho={100*np.median(rel_w):.4f}%, max_rho={100*np.max(rel_w):.3f}%, med_phs={np.median(dp_w_tm):.4f} deg, max_phs={np.max(dp_w_tm):.3f} deg", flush=True)
 
 
 if __name__ == "__main__":

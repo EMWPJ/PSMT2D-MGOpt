@@ -58,5 +58,11 @@ if(MSVC)
 else()
   target_compile_options(psmt2d_fwd PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3> -Wall -Wextra)
   target_compile_definitions(psmt2d_fwd PRIVATE $<$<NOT:$<CONFIG:Debug>>:NDEBUG> $<$<NOT:$<CONFIG:Debug>>:EIGEN_NO_DEBUG>)
-  set_target_properties(psmt2d_fwd PROPERTIES BUILD_RPATH "${_MKL_LIB_DIR}")
+  set_target_properties(psmt2d_fwd PROPERTIES
+    BUILD_RPATH "${_MKL_LIB_DIR}"
+    INSTALL_RPATH "${_MKL_LIB_DIR}")
 endif()
+
+include(GNUInstallDirs)
+install(TARGETS psmt2d_fwd LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(FILES include/psmt2d/psmt2d_c_api.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/psmt2d")

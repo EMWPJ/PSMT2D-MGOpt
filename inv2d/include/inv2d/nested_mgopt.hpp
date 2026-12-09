@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Peijie Wang et al.
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 // See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 
 #pragma once
@@ -62,13 +62,16 @@ inline double steihaug_linf_step(const std::vector<double>& p, const std::vector
   return tau;
 }
 
-// Stratified residual-energy importance-sampling frequency weights (unbiased):
-// - Top 1/3 highest-energy frequencies are always selected (weight = 1, zero variance);
-// - Remaining 2/3 rotate in 4 interleaved strata (weight = 4, unbiased over 4 steps);
+// Deterministic residual-energy stratified frequency rotation:
+// - Top 1/3 highest-energy frequencies (re-ranked each outer step) are always
+//   selected (weight = 1);
+// - Remaining 2/3 rotate across 4 interleaved strata (weight = 4, covering all
+//   remaining frequencies over 4 consecutive steps for a fixed partition);
 // - Keeps ~50% of frequencies active per JVP.
-inline std::vector<int> importance_frequency_weights(const std::vector<double>& freq_energy, int phase) {
+inline std::vector<int> importance_frequency_weights(const std::vector<double>& freq_energy, int phase,
+                                                     size_t min_rotate = 5) {
   const size_t nf = freq_energy.size();
-  if (nf <= 4) return std::vector<int>(nf, 1);
+  if (nf < min_rotate) return std::vector<int>(nf, 1);
   std::vector<size_t> order(nf);
   for (size_t i = 0; i < nf; ++i) order[i] = i;
   std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {

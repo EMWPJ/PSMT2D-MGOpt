@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Peijie Wang et al.
-// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-or-later WITH LicenseRef-Intel-MKL-Linking-Exception
 // See LICENSE, COPYING, and LICENSE_MKL_EXCEPTION for full terms.
 
 #include "inv2d/control.hpp"
@@ -113,8 +113,8 @@ bool read_control(const std::string& path, Control& out, std::string& error) {
       c.output_dir = val;
       have_output = true;
     } else if (key == "algorithm") {
-      if (val != "rodi" && val != "modem" && val != "lbfgs") {
-        error = "algorithm must be rodi, modem, or lbfgs";
+      if (val != "rodi" && val != "modem" && val != "lbfgs" && val != "gncg") {
+        error = "algorithm must be rodi, modem, lbfgs, or gncg";
         return false;
       }
       c.algorithm = val;
@@ -428,7 +428,7 @@ bool read_control(const std::string& path, Control& out, std::string& error) {
     return false;
   }
 
-  if (!have_algorithm) c.algorithm = "rodi";
+  if (!have_algorithm) c.algorithm = c.nested_mgopt ? "gncg" : "rodi";
   if (!have_max_iter) c.max_iter = 200;
   if (!have_weight_y) c.weight_y = 1.0;
   if (!have_weight_z) c.weight_z = 1.0;
@@ -480,10 +480,15 @@ bool read_control(const std::string& path, Control& out, std::string& error) {
     error = "soft_l1 requires adaptive + lbfgs";
     return false;
   }
-  if (c.adaptive && ((c.model != "smooth" && c.model != "smooth_h2" && c.model != "soft_l1" && c.model != "ps_support") || c.algorithm != "lbfgs" || c.dp1 || c.lattice ||
+  if (c.algorithm == "gncg" && !c.nested_mgopt) {
+    error = "algorithm gncg requires nested_mgopt 1";
+    return false;
+  }
+  if (c.adaptive && ((c.model != "smooth" && c.model != "smooth_h2" && c.model != "soft_l1" && c.model != "ps_support") ||
+                     (c.algorithm != "lbfgs" && !(c.nested_mgopt && c.algorithm == "gncg")) || c.dp1 || c.lattice ||
                      c.piecewise || c.levelset || c.am0 || c.lambda_hold || c.lambda_cool ||
                      c.stop_delta || c.cool_until_min || c.occam || (!c.nested_mgopt && have_lambda_min) || have_lambda_cool_div)) {
-    error = "adaptive requires smooth/smooth_h2/soft_l1/ps_support + lbfgs without legacy stop/cool/lambda_min flags";
+    error = "adaptive requires smooth/smooth_h2/soft_l1/ps_support + lbfgs (or gncg with nested_mgopt 1) without legacy stop/cool/lambda_min flags";
     return false;
   }
   if (!have_tv_eps) c.tv_eps = 0.02;
@@ -712,6 +717,14 @@ bool read_control(const std::string& path, Control& out, std::string& error) {
     }
     if (c.forward_discretization != "hp3") {
       error = "nested_mgopt requires forward_discretization hp3";
+      return false;
+    }
+    if (c.regularization_field != "ps") {
+      error = "nested_mgopt requires regularization_field ps";
+      return false;
+    }
+    if (c.model != "smooth" && c.model != "soft_l1" && c.model != "ps_support") {
+      error = "nested_mgopt supports model smooth, soft_l1, or ps_support only";
       return false;
     }
     if (c.dp1 || c.lattice || c.piecewise || c.levelset || !c.forward_mesh.empty()) {
