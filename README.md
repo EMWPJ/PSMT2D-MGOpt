@@ -15,13 +15,13 @@ English | [简体中文](README_CN.md) | [Reproducibility Manifest](REPRODUCIBIL
   - `src/forward_solve.cpp`: TE/TM sparse assembly, PARDISO symbolic/numeric solves, and station response extraction.
   - `src/adjoint_tangent.cpp`: Lazy 1 GB forward-field quadrature cache, earth-only discrete adjoint ($J^\top v$), and frequency-selected JVP ($J v$).
   - `src/c_api.cpp`: Thin `extern "C"` bridge delegating to `SolverSession`.
-- `inv2d/`: C++14 inversion library and CLI (`inv2d`, `inv2d_synth`, `inv2d_imprint`, `inv2d_regularization_unit`) implementing Powell-Sabin $C^1$ interpolation and regularization, exact multilevel prolongation/restriction, automatic $\lambda_0$ scaling, and nested MG/Opt Gauss-Newton-CG optimization.
-  - `src/nested_mgopt_invert.cpp`: Three-stage FMG-Nested-MG/Opt driver (Stage 1 coarse FMG warm start with 1-DOF background alignment and Rayleigh $\lambda_0$ calibration, Stage 2 fine-grid verification and $\tau_c$-corrected V-cycles, Stage 3 fine-grid GNCG finish, plus optional feasible minimum-structure KKT polishing disabled by default).
+- `inv2d/`: C++14 inversion library and CLI (`inv2d`, `inv2d_synth`, `inv2d_imprint`, `inv2d_unit_tests`, `inv2d_regularization_unit`) implementing Powell-Sabin $C^1$ interpolation and global/survey regularization, exact multilevel prolongation/restriction, automatic $\lambda_0$ scaling, and nested MG/Opt Gauss-Newton-CG optimization.
+  - `src/nested_mgopt_invert.cpp`: Three-stage FMG-Nested-MG/Opt driver (Stage 1 coarse FMG warm start with 1-DOF background alignment and Rayleigh $\lambda_0$ calibration, Stage 2 fine-grid verification and $\tau_c$-corrected V-cycles with direct Stage 2→3 fine-session reuse, Stage 3 fine-grid GNCG finish, plus optional feasible minimum-structure KKT polishing disabled by default).
   - `src/nested_mgopt_utils.cpp` & `include/inv2d/nested_mgopt_detail.hpp`: Earth-only mesh extraction, exact Powell-Sabin prolongation/adjoint restriction, matrix-free preconditioned GNCG inner solver, and output writers.
   - `src/forward.cpp`, `src/forward_session.cpp`, `src/forward_gradients.cpp`, & `include/inv2d/forward_internal.hpp`: Forward-solver wrapper, retained-factor `HP3DataSession` lifecycle, and alternative parameterization gradients.
   - `src/invert.cpp`, `src/invert_io.cpp`, `src/invert_policy.cpp`, `src/invert_postfit.cpp`, & `include/inv2d/invert_detail.hpp`: Single-grid inversion driver, I/O and deflation helpers, regularization cooling/stagnation policies, and constrained post-fit refinement. (Additional experimental/legacy parameterization sources in `inv2d/src/` are retained for single-grid research extensions and are unused on the default `nested_mgopt 1` Powell-Sabin GNCG path.)
 - `examples/`: Input meshes, observation files, and control files for all six benchmark cases in the manuscript (`m1_commemi2d1`, `m2_threeblock`, `m3_dipping`, `m4_continuous`, `m5_topography`, and `coprod2`), together with `run_case.sh`, `m4_continuous/run_fine_only.ctl`, `m5_topography/run_flat.ctl`, and bundled COPROD2 final models (`coprod2/reference_models/`) for conductance post-processing.
-- `scripts/`: Automated verification and section plotting (`check_run.py`), 2D topography forward checks (`verify_topo_accuracy.py`), M5 topography builder (`build_and_verify_m5_topo.py`), $P_4$ quadrature and PS regularization check (`verify_quadrature_and_adjoint.py`), non-ideal R1-R4 perturbation generator/runner (`run_ood_perturbations.py`), SimPEG reference benchmark runner (`run_simpeg_benchmarks.py`), COPROD2 conductance post-processing (`compute_coprod2_conductance.py`), and Python dependency specification (`requirements.txt`).
+- `scripts/`: Automated verification and section plotting (`check_run.py`), universal Triangle/Gmsh mesh converter (`convert_mesh_to_inv2d.py`), native $C^1$ PS spline vs.\ P1 benchmark metric evaluator (`compute_benchmark_metrics.py`), 2D topography forward checks including independent SciPy $P_2$ TE+TM (`verify_topo_accuracy.py`), M5 topography builder (`build_and_verify_m5_topo.py`), $P_4$ quadrature, PS regularization, and live C ABI adjoint check (`verify_quadrature_and_adjoint.py`), non-ideal R1-R4 perturbation generator/runner (`run_ood_perturbations.py`), SimPEG reference benchmark runner (`run_simpeg_benchmarks.py`), COPROD2 conductance post-processing (`compute_coprod2_conductance.py`), and Python dependency specification (`requirements.txt`).
 - `REPRODUCIBILITY_MANIFEST.md`: Full index of benchmark commands, ESM Table S8 ablation verification, bundled reference model checksums, Section 5.1 verification metrics, ESM Table S7 mesh/perturbation recipes, SimPEG baseline environment, and worked COPROD2 EDI conversion check.
 
 ## Dependencies & Platform Support
@@ -30,8 +30,8 @@ English | [简体中文](README_CN.md) | [Reproducibility Manifest](REPRODUCIBIL
 - **Memory**: $\ge 4\,\mathrm{GiB}$ RAM for $\le 20$ frequencies ($2.1\text{--}2.9\,\mathrm{GiB}$ peak RSS on M1/M4/M5); $\ge 8\,\mathrm{GiB}$ recommended for broadband $\ge 25$-frequency profiles ($4.2\text{--}4.4\,\mathrm{GiB}$ peak RSS at 8 threads on COPROD2/M2).
 - **C++14 compiler**: GCC >= 7, Clang >= 10, or AppleClang.
 - **CMake**: >= 3.20.
-- **Eigen**: Header-only Eigen (tested with **Eigen 5.0.1**, MPL2).
-- **Intel oneAPI MKL**: `libmkl_rt` for PARDISO (tested with **Intel oneAPI MKL 2023.2.2**, free runtime distribution).
+- **Eigen**: Header-only Eigen >= 3.4 (tested with **Eigen 5.0.1** on workstation and **3.4.0** in Linux CI, MPL-2.0).
+- **Intel oneAPI MKL**: `libmkl_rt` for PARDISO (tested with **Intel oneAPI MKL 2023.2.2** on workstation and **2026.2.2** in Linux CI, free runtime distribution).
 - **Python 3**:
   - Automated run verification (`scripts/check_run.py` without `--plot`): Python 3 standard library only.
   - Section plotting (`scripts/check_run.py --plot`): `numpy`, `matplotlib`.
@@ -42,7 +42,7 @@ English | [简体中文](README_CN.md) | [Reproducibility Manifest](REPRODUCIBIL
 
 ## Building
 
-Linux or x86_64 macOS (continuously verified on native Linux `x86_64` in `.github/workflows/ci.yml`: `ubuntu-latest`, 4-vCPU AMD EPYC 9V74, GCC 15.2.0, Intel oneMKL — CTest, quadrature/C ABI checks, and M1 serial `29.6 s` / 4-thread `24.1 s`, peak RSS `1.98` / `2.40 GiB`, exact 6-digit `RMS=0.979256`, `Phi_m=72.5514`):
+Linux or x86_64 macOS (continuously verified on native Linux `x86_64` in `.github/workflows/ci.yml`: `ubuntu-latest`, 4-vCPU Intel Xeon Platinum 8573C, GCC 15.2.0, Eigen 3.4.0, Intel oneMKL 2026.2.2 — assertion-backed CTest `inv2d_unit_tests` + `inv2d_regularization_unit`, quadrature assertions, live C ABI discrete adjoint `<Jv,w> == <v,J^Tw>` `rel_err = 9.16e-14`, and M1 serial `30.6 s` / 4-thread `24.5 s`, peak RSS `1.99` / `2.43 GiB`, exact 6-digit `RMS=0.979256`, `Phi_m=72.5514`):
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMKL_ROOT=/path/to/mkl
@@ -87,7 +87,7 @@ Available default cases (`python3 scripts/check_run.py <case>` verifies default 
 | `m3_dipping` | Dipping conductive fault | 4,957 / 578 (5,177 / 666) | 1.0131 | 81.02 | 21 / 27 |
 | `m4_continuous` | Smooth continuous-gradient medium | 4,957 / 578 (5,177 / 666) | 1.0430 | 21.99 | 17 / 14 |
 | `m5_topography` | 1.2 km ridge-valley 2D topography | 4,874 / 586 (5,133 / 679) | 0.9961 | 21.13 | 17 / 17 |
-| `coprod2` | COPROD2 field MT dataset (Saskatchewan) | 7,434 / 1,994 (8,164 / 2,364) | 1.8884 | 559.20 | 37 / 41 |
+| `coprod2` | COPROD2 field MT dataset (Saskatchewan) | 7,434 / 1,994 (8,164 / 2,364) | 1.8884 | 559.20 | 36 / 41 |
 
 To plot the recovered resistivity section:
 
@@ -101,7 +101,7 @@ Set `PSMT2D_PROFILE=1` to print low-overhead per-stage timing summaries (`io`, `
 
 To invert your own 2D MT profile, prepare three plain-ASCII files (see any directory under `examples/` for complete working examples):
 
-1. **Unstructured mesh (`fine.mesh` and `coarse.mesh`, `# inv2d mesh 1` format)**:
+1. **Unstructured mesh (`fine.mesh` and `coarse.mesh`, `# inv2d mesh 1` format)** — or convert existing Triangle `.node/.ele` or Gmsh `.msh` v2/v4 meshes automatically via `python3 scripts/convert_mesh_to_inv2d.py`:
    - Line 1: `# inv2d mesh 1`
    - Line 2: `<n_vertices> <n_triangles> <n_stations>`
    - Next `n_vertices` lines: `<y_m> <z_m> <rho_ohm_m>` (profile coordinate $y$ in meters; depth $z$ positive downward in meters, negative in air; air vertices use `1e6` $\Omega\cdot\mathrm{m}$, subsurface vertices carry the starting resistivity)
@@ -152,17 +152,18 @@ To invert your own 2D MT profile, prepare three plain-ASCII files (see any direc
    nested_mgopt 1
    adaptive 1
    model smooth
-   algorithm lbfgs      # required compatibility key for adaptive parser; nested_mgopt 1 runs matrix-free GNCG
+   algorithm gncg       # nested_mgopt 1 executes matrix-free GNCG ('lbfgs' accepted as backward-compatible alias; key may also be omitted)
    lambda0 auto
    rms_target 1.0
    max_iter 20          # optional: increase (e.g., 100) for noisy field profiles
+   # regularization_domain survey  # optional: restrict smallness penalty to survey footprint (default: global)
    # huber_delta 1.5    # optional: enable Huber IRLS (iteration.txt/mgopt_state.json log RMS_eff; rms.txt logs L2 RMS)
    # lambda_min 1e-5    # optional: regularization cooling floor (raise for smoother noisy models)
    # side_sigma 0.01    # optional: exterior 1D side-boundary host conductivity in S/m (default 0.01; adjust for non-100 Ohm-m hosts)
    # reference prior.mesh  # optional: explicit reference mesh matching fine.mesh vertices
    ```
 
-Then execute:
+Then execute (note `inv2d` automatically locates `libpsmt2d_fwd` relative to the executable if `INV2D_MT2D_LIB` is unset):
 
 ```bash
 # Use libpsmt2d_fwd.so on Linux or libpsmt2d_fwd.dylib on macOS
