@@ -65,5 +65,4 @@ jobs:
           "${RUNNER_TEMP}/mkl_env/bin/python" scripts/verify_quadrature_and_adjoint.py \
             --cases m1_commemi2d1
           "${RUNNER_TEMP}/mkl_env/bin/python" scripts/verify_quadrature_and_adjoint.py \
-            --mesh examples/coprod2/reference_models/ours_model.mesh \
-            --work-dir examples/m1_commemi2d1/out/work_coarse
+            --mesh examples/coprod2/reference_models/ours_model.mesh
