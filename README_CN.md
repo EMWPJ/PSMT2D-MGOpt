@@ -233,4 +233,4 @@ python3 scripts/check_run.py coprod2 --ablation full_freq
 
 - **C ABI**：`psmt2d_fwd` 导出 14 个 `mt2d_*` 符号（`psmt2d_fwd/include/psmt2d/psmt2d_c_api.h`），具备顶层异常转状态码保护（含跨频点并行工作线程的 `std::exception_ptr` 捕获与主线程重抛），作用于单进程常驻求解器上下文（`inv2d` 在 Linux/macOS 上经 POSIX `dlopen` 加载；单进程内不支持多反演实例并发重入，多进程并发运行时需分别指定独立 `MT2D_OUT_DIR`）。
 - **许可协议**：版权归王培杰等（2026）所有，采用 GNU 宽通用公共许可证第 3 版或更高版本（`LGPL-3.0-or-later`，见 `LICENSE` 与 `COPYING`），并附带正式的 **GPL-3.0 第 7 条 Intel oneAPI MKL 链接例外**（`LICENSE_MKL_EXCEPTION` 与 `psmt2d_fwd/LICENSE_MKL_EXCEPTION`），明确允许将本软件与闭源免费分发的 Intel oneAPI MKL（`libmkl_rt`）运行库链接及再分发。
-- **联系方式**：王培杰（`wangpj@yangtzeu.edu.cn`），油气资源教育部重点实验室（长江大学），武汉 430100。
+- **联系方式**：严良俊（`yljemlab@163.com`，通讯作者）与王培杰（`wangpj@yangtzeu.edu.cn`，软件维护），油气资源教育部重点实验室（长江大学），武汉 430100。
