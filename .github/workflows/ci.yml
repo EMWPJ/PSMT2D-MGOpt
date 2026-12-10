@@ -66,3 +66,11 @@ jobs:
             --cases m1_commemi2d1
           "${RUNNER_TEMP}/mkl_env/bin/python" scripts/verify_quadrature_and_adjoint.py \
             --mesh examples/coprod2/reference_models/ours_model.mesh
+
+      - name: Verify unified offline scorer (key matching, swapped-row test, and M1 score)
+        run: |
+          "${RUNNER_TEMP}/mkl_env/bin/python" scripts/score_common_working_points.py --self-test
+          "${RUNNER_TEMP}/mkl_env/bin/python" scripts/score_common_working_points.py \
+            --obs examples/m1_commemi2d1/obs.dat \
+            --pred examples/m1_commemi2d1/out/predicted.dat \
+            --strict-order
