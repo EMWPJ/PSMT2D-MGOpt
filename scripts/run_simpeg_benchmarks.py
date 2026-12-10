@@ -157,19 +157,21 @@ def verify_all_meshes() -> None:
 def run_case(case: str, obs_path: pathlib.Path, out_dir: pathlib.Path, plateau: bool,
              max_iter: int | None = None) -> dict:
     from pymatsolver import SolverLU
+    _BaseMumps = None
     try:
+        import mumps as _mumps_pkg  # noqa: F401
         from pymatsolver import Mumps as _BaseMumps
     except Exception:
         _BaseMumps = None
 
     if _BaseMumps is not None:
         class RobustMumps(_BaseMumps):
-            """MUMPS wrapper with automatic runtime fallback to SolverLU on RuntimeError."""
+            """MUMPS wrapper with automatic runtime fallback to SolverLU on RuntimeError/ImportError."""
             def __init__(self, A, **kwargs):
                 try:
                     super().__init__(A, **kwargs)
                     self._fb = None
-                except RuntimeError:
+                except (RuntimeError, ImportError):
                     self._fb = SolverLU(A, **kwargs)
 
             def _solve_multiple(self, rhs):
@@ -336,7 +338,7 @@ def main() -> int:
     ap.add_argument("--obs", type=pathlib.Path, default=None, help="Custom obs.dat (default: examples/<case>/obs.dat)")
     ap.add_argument("--out-dir", type=pathlib.Path, default=None, help="Output directory")
     ap.add_argument("--plateau", action="store_true",
-                    help="Enable 3-step <0.5% plateau stop (on by default for coprod2; raises default maxIter to 100)")
+                    help="Enable 3-step <0.5%% plateau stop (on by default for coprod2; raises default maxIter to 100)")
     ap.add_argument("--max-iter", type=int, default=None,
                     help="Override ProjectedGNCG maxIter (default: 30 for M1-M4, 100 for plateau/COPROD2)")
     args = ap.parse_args()
